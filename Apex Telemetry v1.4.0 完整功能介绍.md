@@ -6,7 +6,7 @@
 
 [项目主页](https://github.com/Kiant98/ApexTelemetry)　·　[下载 v1.4.0](https://github.com/Kiant98/ApexTelemetry/releases/tag/v1.4.0)　·　[使用说明](https://github.com/Kiant98/ApexTelemetry/blob/main/使用说明.md)　·　[AI 工具接入](https://github.com/Kiant98/ApexTelemetry/blob/main/AI接口.md)
 
-这是一个强大的钢铁雄心4模组开发者工具，该工具允许开发者在开启游戏开发者模式下，抓取游戏内的几乎所有数据及变化趋势
+![这是一个强大的钢铁雄心4模组开发者工具，该工具允许开发者在开启游戏开发者模式下，抓取游戏内的几乎所有数据及变化趋势](intro-zh.svg)
 
 **采集范围**　开启开发者模式（`-debug`）后，程序可以读取游戏写出的日志。国家快照和 AI 战略值需要启用 **Observer**，装备型号和编制明细按存档日期更新。仅分析已有存档无需开启开发者模式。引擎未公开的内部评分和逐师命令无法读取。
 

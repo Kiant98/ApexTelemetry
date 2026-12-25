@@ -28,8 +28,8 @@ def switch_language(w):
     new.show();w.close();w.deleteLater()
 
 def doc(w,file):
-    d=QDialog(w);d.resize(820,680);d.setWindowTitle(file)
-    v=QVBoxLayout(d);view=QTextBrowser();v.addWidget(view)
+    d=QDialog(w);d.resize(880,680);d.setWindowTitle(file)
+    v=QVBoxLayout(d);view=QTextBrowser();view.setSearchPaths([str(ROOT)]);v.addWidget(view)
     try:
         s=(ROOT/file).read_text(encoding='utf-8-sig')
         if file.endswith('.md'):view.setMarkdown(s)

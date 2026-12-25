@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="182" viewBox="0 0 800 182" role="img" aria-labelledby="title" lang="zh-CN">
+  <title id="title">这是一个强大的钢铁雄心4模组开发者工具，该工具允许开发者在开启游戏开发者模式下，抓取游戏内的几乎所有数据及变化趋势</title>
+  <rect width="800" height="182" rx="12" fill="#111e29"/>
+  <rect x="24" y="26" width="5" height="130" rx="2.5" fill="#58e4c2"/>
+  <g font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="bold" font-size="34" fill="#f1f6fc">
+    <text x="51" y="55">这是一个强大的<tspan fill="#58e4c2">钢铁雄心4模组开发者工具</tspan>，</text>
+    <text x="51" y="103">该工具允许开发者在开启<tspan fill="#86caff">游戏开发者模式</tspan>下，</text>
+    <text x="51" y="151">抓取游戏内的<tspan fill="#ffca76">几乎所有数据及变化趋势</tspan></text>
+  </g>
+</svg>
