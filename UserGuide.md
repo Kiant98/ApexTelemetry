@@ -1,5 +1,7 @@
 # Apex Telemetry v1.4.0
 
+[Full feature guide in Chinese](Apex%20Telemetry%20v1.4.0%20完整功能介绍.md) · [GitHub Releases](https://github.com/Kiant98/ApexTelemetry/releases)
+
 ## First run
 
 Use the English setup option, run English.cmd, or press Ctrl+Shift+L in Apex Telemetry. Choose Edit → Find paths to check the Steam installation and HOI4 user folders. The installer places the optional Observer in the user mod folder. Enable it in your single-player test playset and restart HOI4.

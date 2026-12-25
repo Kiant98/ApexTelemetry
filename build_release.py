@@ -20,7 +20,7 @@ def package(test=False):
     (BASE/'openapi.json').write_text(json.dumps(openapi(),ensure_ascii=False,indent=2),encoding='utf8')
     # Only explicit source and documentation files. Exclude user event overrides, data and secrets.
     files=[x for x in BASE.glob('*.py')]+[BASE/x for x in (
-        'README.md','openapi.json','ApexTelemetry.ico','Setup.cs','COPYING.txt','NOTICE.md','UserGuide.md',
+        'README.md',f'Apex Telemetry v{VERSION} 完整功能介绍.md','openapi.json','ApexTelemetry.ico','Setup.cs','COPYING.txt','NOTICE.md','UserGuide.md',
         'ReleaseNotes.md','使用说明.md','功能介绍与发布说明.md','AI接口.md','版本记录.md','安装采集模组.cmd',
         'English.cmd','apex_telemetry/descriptor.mod','apex_telemetry/common/on_actions/apex_telemetry.txt',
         'apex_telemetry/common/synchronized_dynamic_tokens/apex_telemetry.txt')]

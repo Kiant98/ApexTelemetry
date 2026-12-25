@@ -4,6 +4,8 @@
 
 A local desktop application for single-player observers and mod developers. Archive playthroughs, compare countries and factions, and investigate shifts in industry, equipment, manpower and deployed forces. Each workspace holds up to 20 runs.
 
+[Full feature guide in Chinese](Apex%20Telemetry%20v1.4.0%20完整功能介绍.md) · [GitHub Releases](https://github.com/Kiant98/ApexTelemetry/releases)
+
 ## Changes
 
 - Switch between English and Simplified Chinese from the toolbar or View menu. Both languages share the same data. Original save content, names, paths and API keys remain unchanged.
