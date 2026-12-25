@@ -8,6 +8,33 @@
 
 **采集范围**　开启开发者模式（`-debug`）后，程序可以读取游戏写出的日志。国家快照和 AI 战略值需要启用 **Observer**，装备型号和编制明细按存档日期更新。仅分析已有存档无需开启开发者模式。引擎未公开的内部评分和逐师命令无法读取。
 
+## 界面预览 · Screenshots
+
+v1.5.0 实机截图已遮挡国家名称和 TAG。多国对比图中，列表、图例和统计表用相同的字母（A–F）标识同一国家。点击图片可查看大图。
+
+[![国家概览与历史趋势 · Country overview and trends](docs/screenshots/01-overview.png)](docs/screenshots/01-overview.png)
+
+<details>
+<summary>展开其余 8 张截图 · View 8 more screenshots</summary>
+
+| 六国陆军师数量对比 · Division counts | 多指标趋势与相关矩阵 · Trends and correlations |
+| :---: | :---: |
+| [![六国陆军师数量对比 · Division counts](docs/screenshots/02-comparison.png)](docs/screenshots/02-comparison.png) | [![多指标趋势与相关矩阵 · Trends and correlations](docs/screenshots/03-correlations.png)](docs/screenshots/03-correlations.png) |
+
+| 陆军编制与人员满编率 · Army templates and manpower | AI 战略倾向 · AI strategy weights |
+| :---: | :---: |
+| [![陆军编制与人员满编率 · Army templates and manpower](docs/screenshots/04-army.png)](docs/screenshots/04-army.png) | [![AI 战略倾向 · AI strategy weights](docs/screenshots/05-ai-strategy.png)](docs/screenshots/05-ai-strategy.png) |
+
+| 装备库存与余缺 · Equipment stockpiles | 战争记录与参战事件 · Wars and events |
+| :---: | :---: |
+| [![装备库存与余缺 · Equipment stockpiles](docs/screenshots/06-equipment.png)](docs/screenshots/06-equipment.png) | [![战争记录与参战事件 · Wars and events](docs/screenshots/07-wars.png)](docs/screenshots/07-wars.png) |
+
+| 英文概览 · Overview in English | 英文趋势分析 · Trends in English |
+| :---: | :---: |
+| [![英文概览 · Overview in English](docs/screenshots/08-overview-en.png)](docs/screenshots/08-overview-en.png) | [![英文趋势分析 · Trends in English](docs/screenshots/09-trends-en.png)](docs/screenshots/09-trends-en.png) |
+
+</details>
+
 ## 开始使用
 
 1. 前往 [Releases](https://github.com/Kiant98/ApexTelemetry/releases)。下载名称含 **Setup** 的安装程序，或解压 **Portable** 压缩包后运行 `ApexTelemetry.exe`。安装程序未签名，发行页附 SHA-256 校验文件。
