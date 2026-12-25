@@ -1,0 +1,12 @@
+amphibious_mechanized_equipment
+amphibious_tank_chassis
+guided_missile_equipment
+helicopter_equipment
+large_plane_airframe
+modern_tank_chassis
+motorized_rocket_equipment
+railway_gun_equipment
+rocket_artillery_equipment
+super_heavy_tank_chassis
+train_equipment
+transport_plane_equipment

@@ -1,0 +1,26 @@
+# Runtime data and private game content
+/data/
+/工作区/
+/apex_telemetry_event_log/
+*.hoi4
+*.sqlite*
+*.key
+*.log
+*.mod
+!apex_telemetry/descriptor.mod
+.env*
+*.pem
+*.pfx
+*.csv
+
+# Local build outputs
+*.exe
+*.zip
+*.spec
+*.py[cod]
+__pycache__/
+.venv/
+build/
+dist/
+.idea/
+.vscode/

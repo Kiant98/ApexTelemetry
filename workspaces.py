@@ -1,0 +1,349 @@
+"""Workspace lifecycle, HOI4 location discovery and non-destructive save capture."""
+import contextlib, datetime, hashlib, json, os, re, shutil, sqlite3, string, time, uuid
+from pathlib import Path
+from collector import Collector,connect
+from probe import SAVE_KEYS
+from save_reader import peek,cached,transaction
+MAX_RUNS=20
+def now():return datetime.datetime.now().isoformat(timespec='seconds')
+def read(path,default=None):
+    try:return json.loads(Path(path).read_text(encoding='utf-8-sig'))
+    except FileNotFoundError:return default
+
+def discover(home,known=None):
+    docs=Path(home)
+    roots=[]
+    if os.name=='nt':
+        import winreg
+        for hive,key,name in [(winreg.HKEY_CURRENT_USER,r'Software\Valve\Steam','SteamPath'),
+                              (winreg.HKEY_LOCAL_MACHINE,r'SOFTWARE\WOW6432Node\Valve\Steam','InstallPath')]:
+            try:
+                with winreg.OpenKey(hive,key) as k:roots.append(Path(winreg.QueryValueEx(k,name)[0]))
+            except OSError:pass
+    for env in ('ProgramFiles(x86)','ProgramFiles'):
+        if os.getenv(env):roots.append(Path(os.environ[env])/'Steam')
+    for base in list(roots):
+        vdf=base/'steamapps'/'libraryfolders.vdf'
+        try:
+            for s in re.findall(r'"path"\s*"([^"]+)"',vdf.read_text(encoding='utf8',errors='ignore')):
+                roots.append(Path(s.replace('\\\\','\\')))
+        except OSError:pass
+    if os.name=='nt':
+        import ctypes
+        for drive in string.ascii_uppercase:
+            p=drive+':/'
+            if ctypes.windll.kernel32.GetDriveTypeW(p)==3:
+                roots.extend(Path(p)/d for d in ('Steam','SteamLibrary','Games/Steam','Games/SteamLibrary'))
+    games=[]
+    if known:games.append(Path(known))
+    if os.environ.get('HOI4_GAME'):games.append(Path(os.environ['HOI4_GAME']))
+    for base in dict.fromkeys(roots):
+        apps=base/'steamapps'
+        games.append(apps/'common'/'Hearts of Iron IV')
+        try:
+            m=re.search(r'"installdir"\s*"([^"]+)"',(apps/'appmanifest_394360.acf').read_text(encoding='utf8'))
+            if m:games.append(apps/'common'/m[1])
+        except OSError:pass
+    game=next((p for p in games if (p/'hoi4.exe').is_file()),None)
+    candidates=[docs,Path.home()/'Documents'/'Paradox Interactive'/'Hearts of Iron IV']
+    if os.getenv('OneDrive'):candidates.append(Path(os.environ['OneDrive'])/'Documents'/'Paradox Interactive'/'Hearts of Iron IV')
+    docs=next((p for p in candidates if (p/'settings.txt').exists() or (p/'logs').is_dir()),docs)
+    return paths(game,docs)
+def paths(game,docs):
+    game=Path(game) if game else None;docs=Path(docs)
+    return {'game':str(game or ''),'user':str(docs),'logs':str(docs/'logs'),'saves':str(docs/'save games'),
+            'mods':str(docs/'mod'),'workshop':str(game.parent.parent/'workshop'/'content'/'394360') if game else ''}
+def valid_path(k,p):
+    if not p:return False
+    if k=='game':return (Path(p)/'hoi4.exe').is_file()
+    return Path(p).is_dir()
+def tree(run_dir):
+    for name in ('自动存档','存档报告','导出'):(run_dir/name).mkdir(exist_ok=True,parents=True)
+def signature(f):
+    s=f.stat()
+    return [s.st_size,s.st_mtime_ns]
+def autosaves(folder):
+    result={}
+    if not Path(folder).is_dir():return result
+    for p in Path(folder).glob('autosave*.hoi4',case_sensitive=False):
+        if not re.match(r'^autosave(?:[ _.-]?\d+)?$',p.stem,re.I):continue
+        try:result[p.name]=signature(p)
+        except FileNotFoundError:pass
+    return result
+def record_paths(folder):return sorted(folder.glob('第 * 局/自动存档/*.hoi4'))
+def seed(logs,run):
+    state=dict(root=str(Path(logs).resolve()),run=run,active=False,last='',partial={})
+    for name in ('game','ai'):
+        try:
+            with (Path(logs)/(name+'.log')).open('rb') as f:
+                n=f.seek(0,2);f.seek(max(0,n-96))
+                state[name]=dict(pos=n,anchor=f.read().hex())
+        except FileNotFoundError:pass
+    return state
+def index_save(c,run,aid,report):
+    date=report.get('date','')
+    if not re.fullmatch(r'\d{4}\.\d{2}\.\d{2}(?:\.\d{2})?',date):return
+    rows=[(run,aid,date,t,json.dumps({key:v.get(raw) for raw,key in SAVE_KEYS.items()}))
+          for t,v in report['countries'].items()]
+    c.executemany('INSERT OR REPLACE INTO save_samples VALUES(?,?,?,?,?)',rows)
+    c.executemany('INSERT OR REPLACE INTO forces VALUES(?,?,?,?)',[
+        (run,t,aid,json.dumps(v['formations'],ensure_ascii=False,separators=(',',':')))
+        for t,v in report['countries'].items() if 'formations' in v])
+    if report.get('schema',0)>=4:c.execute('INSERT OR REPLACE INTO force_index VALUES(?)',(aid,))
+def force_schema(c):
+    c.executescript("""
+    CREATE TABLE IF NOT EXISTS forces(run INTEGER,tag TEXT,aid INTEGER,data TEXT,PRIMARY KEY(run,tag,aid));
+    CREATE TABLE IF NOT EXISTS force_index(aid INTEGER PRIMARY KEY);
+    """)
+def create_schema(db,logs):
+    worker=Collector(logs,db,managed=True)
+    worker.c.executescript("""
+    CREATE TABLE IF NOT EXISTS sessions(run INTEGER PRIMARY KEY, ended TEXT, campaign TEXT, note TEXT, source TEXT);
+    CREATE TABLE IF NOT EXISTS archives(id INTEGER PRIMARY KEY, run INTEGER, file TEXT, original TEXT, stamp TEXT, campaign TEXT, bytes INTEGER, digest TEXT, captured TEXT, UNIQUE(run,digest));
+    CREATE TABLE IF NOT EXISTS save_samples(run INTEGER,aid INTEGER,stamp TEXT,tag TEXT,data TEXT,PRIMARY KEY(run,aid,tag));
+    CREATE INDEX IF NOT EXISTS archive_tags ON save_samples(run,tag,stamp);
+    CREATE TRIGGER IF NOT EXISTS max_runs BEFORE INSERT ON runs WHEN (SELECT count(*) FROM runs)>=20 BEGIN SELECT RAISE(ABORT,'工作区已达 20 局上限'); END;
+    """)
+    force_schema(worker.c);worker.close()
+
+class Library:
+    def __init__(self,legacy,home):
+        self.legacy=Path(legacy); self.base=self.legacy.parent
+        self.root=(self.base.parent if self.base.name=='data' else self.base)/'工作区'
+        self.root.mkdir(parents=True,exist_ok=True)
+        self.config=self.base/'desktop.json'
+        self.cfg=read(self.config) or {'light':False,'paths':discover(home),'current':''}
+        self.space=self.cfg.get('current','')
+        self.migrate()
+        if self.space not in self.list():
+            if self.list():self.select(next(iter(self.list())))
+            else:
+                prior=self.legacy.exists() and self.legacy.stat().st_size>0
+                ids=[]
+                if prior:
+                    with contextlib.closing(connect(self.legacy)) as src:
+                        ids=[r[0] for r in src.execute('SELECT id FROM runs ORDER BY id')]
+                if not ids:self.create('原版基线','原版')
+                for start in range(0,len(ids),MAX_RUNS):
+                    name='历史记录' if len(ids)<=MAX_RUNS else f'历史记录 {1+start//MAX_RUNS}'
+                    self.create(name,'旧版导入',legacy=ids[start:start+MAX_RUNS])
+    def new_path(self,name):
+        slug=re.sub(r'[<>:"/\\|?*\x00-\x1f]+','_',name).strip(' .')[:56].rstrip(' .') or '测试'
+        n=max([int(m[1]) for f in self.root.iterdir() if (m:=re.match(r'^(\d+) ',f.name))]+[0])+1
+        return self.root/f'{n:02} {slug}'
+    def migrate(self):
+        """Publish a complete v1.2 copy by one rename. The legacy tree stays intact."""
+        old=self.base/'workspaces'
+        if not old.exists() or self.cfg.get('layout',0)>=2:return
+        mapping={v.get('imported_from'):k for k,v in self.list().items()}
+        for f in sorted(old.glob('ws-*/workspace.json')):
+            source=f.parent
+            if source.name in mapping:continue
+            data=read(f);dest=self.new_path(data['name'])
+            temp=self.root/('.迁移中-'+uuid.uuid4().hex[:8]);temp.mkdir()
+            db=source/'telemetry.sqlite3'
+            if not db.exists():raise ValueError('旧工作区缺少遥测库 '+source.name)
+            with contextlib.closing(connect(db)) as src,contextlib.closing(connect(temp/'遥测.sqlite3')) as target:
+                src.backup(target)
+                if target.execute('pragma quick_check').fetchone()[0]!='ok':raise ValueError('旧库检查失败')
+            for child in source.iterdir():
+                if child.name in ('workspace.json','telemetry.sqlite3','telemetry.sqlite3-wal','telemetry.sqlite3-shm'):continue
+                if re.fullmatch(r'run-\d+',child.name):
+                    out=temp/f'第 {int(child.name[4:]):02} 局';out.mkdir()
+                    for item in child.iterdir():
+                        new={'saves':'自动存档','reports':'存档报告','exports':'导出','run.json':'对局信息.json'}.get(item.name,item.name)
+                        if item.is_dir():shutil.copytree(item,out/new)
+                        else:shutil.copy2(item,out/new)
+                    tree(out)
+                elif child.is_dir():shutil.copytree(child,temp/('导出' if child.name=='exports' else child.name))
+                else:shutil.copy2(child,temp/child.name)
+            (temp/'导出').mkdir(exist_ok=True)
+            create_schema(temp/'遥测.sqlite3',self.cfg['paths']['logs'])
+            with contextlib.closing(connect(temp/'遥测.sqlite3')) as conn,conn:
+                for aid,run,file in conn.execute('SELECT id,run,file FROM archives'):
+                    report=temp/f'第 {run:02} 局'/'存档报告'/(Path(file).stem+'.json')
+                    if report.exists():
+                        try:index_save(conn,run,aid,read(report))
+                        except (ValueError,KeyError):pass
+            data.update(imported_from=source.name,id=dest.name)
+            transaction(temp/'工作区信息.json',data)
+            temp.rename(dest);mapping[source.name]=dest.name
+        self.space=mapping.get(self.space,self.space)
+        self.cfg.update(layout=2,current=self.space);self.store()
+    @property
+    def path(self):return self.root/self.space
+    @property
+    def db(self):return self.path/'遥测.sqlite3'
+    @property
+    def meta(self):return read(self.path/'工作区信息.json')
+    def list(self):
+        return {p.parent.name:read(p) for p in sorted(self.root.glob('[0-9]* */工作区信息.json'))}
+    def store(self):transaction(self.config,self.cfg)
+    def select(self,ident):
+        if ident not in self.list():raise ValueError('未知工作区')
+        self.space=ident; self.cfg['current']=ident;self.store()
+    def create(self,name,profile='',version='',notes='',legacy=False):
+        name=name.strip()
+        if not name or len(name)>64:raise ValueError('工作区名称需要 1–64 个字符')
+        if name.casefold() in [v['name'].casefold() for v in self.list().values()]:raise ValueError('已有同名工作区')
+        folder=self.new_path(name);folder.mkdir()
+        db=folder/'遥测.sqlite3';(folder/'导出').mkdir()
+        create_schema(db,self.cfg['paths']['logs'])
+        data=dict(name=name,profile=profile,version=version,notes=notes,created=now(),id=folder.name)
+        if legacy:
+            with contextlib.closing(connect(db)) as c,c:
+                c.execute('ATTACH DATABASE ? AS old',(str(self.legacy),))
+                for table,key in [('runs','id'),('records','run'),('latest','run')]:
+                    c.execute(f'INSERT INTO main.{table} SELECT * FROM old.{table} WHERE {key} BETWEEN ? AND ?', (legacy[0],legacy[-1]))
+                c.execute("DELETE FROM state WHERE key='war_index'")
+                for id_,started,reason in c.execute('SELECT id,started,reason FROM runs'):
+                    root=folder/f'第 {id_:02} 局';tree(root)
+                    transaction(root/'对局信息.json',dict(run=id_,started=started,reason=reason,legacy=True))
+                    c.execute("INSERT OR IGNORE INTO sessions VALUES (?,?,?,?,'legacy')",(id_,now(),'',reason))
+        transaction(folder/'工作区信息.json',data);self.select(folder.name)
+    def apply(self,opts):
+        opts.db=self.db;opts.logs=Path(self.cfg['paths']['logs']);opts.mod_dir=Path(self.cfg['paths']['mods'])
+        opts.saves=Path(self.cfg['paths']['saves']);opts.lib=self
+
+class Full(Exception):pass
+class Recorder:
+    def __init__(self,opts):
+        self.opts=opts;self.folder=opts.db.parent;self.saves=opts.saves
+        self.worker=Collector(opts.logs,opts.db,managed=True);self.c=self.worker.c
+        force_schema(self.c)
+        self.backlog=list(self.c.execute('SELECT id,run,file FROM archives WHERE id NOT IN (SELECT aid FROM force_index) ORDER BY id'))
+        self.pending={};self.warning=''
+        self.session=self.get('recording',{});self.active=self.session.get('id',0)
+        self.saved=self.count_saves()
+        self.continuous=bool(self.session.get('continuous',True))
+    def get(self,key,default):
+        r=self.c.execute('SELECT val FROM state WHERE key=?',(key,)).fetchone()
+        return json.loads(r[0]) if r else default
+    def put(self,key,val):
+        self.c.execute('INSERT OR REPLACE INTO state VALUES (?,?)',(key,json.dumps(val,ensure_ascii=False)))
+    def count_saves(self):
+        return self.c.execute('SELECT count(*) FROM archives WHERE run=?',(self.active,)).fetchone()[0]
+    def count(self):return self.c.execute('SELECT count(*) FROM runs').fetchone()[0]
+    def close(self):self.worker.close()
+    def start(self,note='',continuous=True,auto=False):
+        if self.active:raise ValueError('已有正在记录的测试')
+        if self.count()>=MAX_RUNS:raise Full('当前工作区已满 20 局。请新建工作区，历史记录不会被覆盖。')
+        try:mods=read(self.opts.logs.parent/'dlc_load.json',{}).get('enabled_mods',[])
+        except (ValueError,OSError):mods=[]
+        try:version=read(Path(self.opts.lib.cfg['paths']['game'])/'launcher-settings.json',{}).get('rawVersion','')
+        except (ValueError,OSError):version=''
+        with self.c:
+            run=self.worker.start(note.strip()[:100] or '游戏测试')
+            root=self.folder/f'第 {run:02} 局';tree(root)
+            transaction(root/'对局信息.json',dict(run=run,started=now(),note=note,workspace=self.opts.lib.meta,
+                        launcher_mods=mods,game_version=version,continuous=continuous))
+            self.c.execute("INSERT INTO sessions VALUES (?,NULL,'',?,'live')",(run,note))
+            state=self.worker.state() if auto else seed(self.opts.logs,run)
+            state.update(run=run,active=False,last='',partial={},opponents={})
+            self.put('offsets',state)
+            baseline=self.session.get('seen',{}) if auto else autosaves(self.saves)
+            self.session=dict(id=run,seen=baseline,continuous=continuous,launch=False,campaign='')
+            self.put('recording',self.session)
+        self.active=run;self.saved=0;self.continuous=continuous
+        self.warning='';self.pending.clear()
+        return run
+    def finish(self,drain=True):
+        if not self.active:return
+        if drain:
+            for _ in range(200):
+                old=self.worker.state();self.worker.poll(self.boundary)
+                if self.worker.state()==old:break
+            self.capture(force=True)
+            if self.pending:raise ValueError('自动存档仍在写入，稍后再结束本局')
+            if not self.active:return
+        end=now();info=self.folder/f'第 {self.active:02} 局'/'对局信息.json'
+        data=read(info,{});data.update(ended=end,saves=self.saved,campaign=self.session.get('campaign'))
+        transaction(info,data)
+        with self.c:
+            self.c.execute('UPDATE sessions SET ended=? WHERE run=?',(end,self.active))
+            self.session['id']=0;self.put('recording',self.session)
+        self.active=0;self.pending.clear()
+    def advance(self,reason):
+        self.finish(False)
+        self.start(reason,True,auto=True)
+    def boundary(self,state):
+        if self.continuous and (self.session.get('launch') or self.saved or state.get('active')):
+            previous=self.active
+            if self.pending:self.capture(force=True)
+            if self.active==previous:self.advance('检测到新开局或读档')
+        self.session['launch']=True
+        with self.c:self.put('recording',self.session)
+    def poll(self):
+        if not self.active:
+            if self.backlog:
+                aid,run,name=self.backlog.pop()
+                root=self.folder/f'第 {run:02} 局'
+                try:
+                    src=root/'自动存档'/Path(name).name
+                    report=cached(src,root/'存档报告'/(src.stem+'.json'))
+                    with self.c:index_save(self.c,run,aid,report)
+                except Exception as ex:self.warning='旧存档编制索引未更新 · '+str(ex)
+            return 0
+        n=self.worker.poll(self.boundary)
+        while self.worker.more:n+=self.worker.poll(self.boundary)
+        self.capture()
+        return n
+    def capture(self,force=False):
+        if not self.saves.is_dir():
+            self.warning='未找到自动存档目录';return
+        current=autosaves(self.saves);clock=time.monotonic()
+        for prev in list(self.pending):
+            if prev not in current:self.pending.pop(prev)
+        for name,sig in sorted(current.items(),key=lambda p:p[1][1]):
+            if sig==self.session['seen'].get(name):
+                self.pending.pop(name,None);continue
+            if self.pending.get(name,(None,))[0]!=sig:self.pending[name]=(sig,clock)
+            if not force and clock-self.pending[name][1]<1.3:continue
+            if not sig[0]:
+                if clock-self.pending[name][1]>10:
+                    self.pending.pop(name,None);self.warning='发现空自动存档，等待下次写入'
+                continue
+            if force and time.time_ns()-sig[1]<1200000000:continue
+            src=self.saves/name
+            try:
+                if self.archive(src,sig):
+                    self.session['seen'][name]=sig;self.pending.pop(name,None)
+                    with self.c:self.put('recording',self.session)
+            except (PermissionError,FileNotFoundError) as e:self.warning='等待存档写完 · '+str(e)
+    def archive(self,src,sig):
+        try:meta=peek(src)
+        except Exception:meta={}
+        campaign=meta.get('campaign','')
+        if self.continuous and campaign and self.session.get('campaign') and campaign!=self.session['campaign']:
+            self.advance('存档的对局标识变化')
+        root=self.folder/f'第 {self.active:02} 局'
+        if shutil.disk_usage(root).free<sig[0]+128*1024*1024:raise OSError('磁盘空间不足，已暂停存档复制')
+        temp=root/'自动存档'/('.'+uuid.uuid4().hex+'.part')
+        try:
+            h=hashlib.sha256()
+            with src.open('rb') as f,temp.open('xb') as out:
+                for chunk in iter(lambda:f.read(1024*1024),b''):
+                    h.update(chunk);out.write(chunk)
+            if signature(src)!=sig or temp.stat().st_size!=sig[0]:return False
+            digest=h.hexdigest()
+            if self.c.execute('SELECT 1 FROM archives WHERE run=? AND digest=?',(self.active,digest)).fetchone():return True
+            stamp=re.sub(r'[^0-9.]','',meta.get('date',''))[:20] or 'unknown'
+            dest=temp.parent/f'{self.saved+1:04} - {stamp} - 自动存档.hoi4'
+            if dest.exists():
+                dest=dest.with_name(dest.stem+' - '+uuid.uuid4().hex[:6]+dest.suffix)
+            temp.rename(dest)
+            with self.c:
+                aid=self.c.execute('INSERT INTO archives(run,file,original,stamp,campaign,bytes,digest,captured) VALUES(?,?,?,?,?,?,?,?)',
+                               (self.active,dest.name,src.name,stamp,campaign,sig[0],digest,now())).lastrowid
+                if campaign:
+                    self.session['campaign']=campaign
+                    self.c.execute('UPDATE sessions SET campaign=? WHERE run=?',(campaign,self.active))
+                self.put('recording',self.session)
+            self.saved+=1
+            try:
+                report=cached(dest,root/'存档报告'/(dest.stem+'.json'))
+                with self.c:index_save(self.c,self.active,aid,report)
+                self.warning='；'.join(report.get('warnings',[]))
+            except Exception as e:self.warning='已转存，解析失败 · '+str(e)
+            return True
+        finally:temp.unlink(missing_ok=True)

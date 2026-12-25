@@ -1,0 +1,131 @@
+"""Workspace and archive regression tests. No user directories are written."""
+import os,sqlite3,tempfile,unittest,zipfile
+from pathlib import Path
+from types import SimpleNamespace
+from local_api import query
+from workspaces import Library,Recorder,Full,record_paths,read
+from save_reader import analyze,compare,cached
+from test_telemetry import lines
+
+def sample(campaign='one',date='1936.1.1',n=41):
+    return f"""HOI4txt
+date="{date}"
+campaign_id="{campaign}"
+player=GER
+countries={{ GER={{ num_divisions={n} current_focus="X" }} SOV={{ num_ships=5 }} }}
+states={{ 1={{ owner=GER controller=SOV buildings={{ arms_factory={{ level=4 }} }} }} }}
+""".encode()
+
+class ArchiveTest(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup)
+        self.root=Path(tmp.name)
+        self.lib=Library(self.root/'db.sqlite3',self.root)
+        self.opts=SimpleNamespace()
+        self.lib.cfg['paths']['saves']=str(self.root/'saves')
+        self.lib.cfg['paths']['logs']=str(self.root/'logs')
+        self.lib.apply(self.opts)
+        self.opts.logs.mkdir();self.opts.saves.mkdir()
+        self.source=self.opts.saves/'autosave.hoi4'
+        self.log=self.opts.logs/'game.log'
+        self.open()
+    def open(self):
+        self.rec=Recorder(self.opts)
+        self.addCleanup(self.rec.close)
+    def write(self,data):
+        self.source.write_bytes(data)
+        os.utime(self.source,(1300000000+self.seq,1300000000+self.seq))
+        self.seq+=1
+    seq=0
+    def test_resume_and_archive(self):
+        self.write(sample('old'))
+        self.rec.start('first')
+        self.rec.capture(True)
+        self.assertEqual(self.rec.saved,0)
+        self.write(sample())
+        self.rec.poll()
+        self.assertEqual(self.rec.saved,0)
+        self.rec.capture(True)
+        self.assertEqual(self.rec.saved,1)
+        self.rec.close();self.open()
+        self.assertEqual(self.rec.active,1)
+        self.write(sample())
+        self.rec.capture(True)
+        self.assertEqual(self.rec.saved,1)
+        self.write(sample('two'))
+        self.rec.capture(True)
+        self.assertEqual(self.rec.active,2)
+        self.assertEqual(self.source.read_bytes(),sample('two'))
+        self.rec.finish()
+        self.assertEqual(len(record_paths(self.lib.path)),2)
+        self.assertEqual(read(self.lib.path/'第 01 局/对局信息.json')['saves'],1)
+        state={'workspace':self.lib.space}
+        files=query(self.rec.c,'saves',{'run':1},state)
+        self.assertEqual(files['total'],1)
+        args=dict(tag='GER',run=1,save_id=files['items'][0]['id'])
+        data=query(self.rec.c,'save_country',args,state)
+        self.assertEqual(data['country']['DIV'],41)
+        self.assertEqual(data['country']['OWNED'],1)
+        self.assertEqual(data['workspace'],self.lib.space)
+        self.assertRaises(LookupError,query,self.rec.c,'save_country',dict(args,run=2),state)
+        self.assertRaises(ValueError,query,self.rec.c,'save_country',dict(args,save_id='../'),state)
+    def test_separate_launches_in_one_read(self):
+        self.log.write_text(''.join(lines('USA')),encoding='utf8')
+        self.rec.start()
+        with self.log.open('a',encoding='utf8') as f:
+            for tag in ('GER','SOV','ITA'):
+                f.write('preamble\n[[ Launching a test ]]\n'+''.join(lines(tag)))
+        self.rec.poll()
+        self.assertEqual(self.rec.active,3)
+        self.assertEqual([tuple(x) for x in self.rec.c.execute('SELECT DISTINCT run,tag FROM records ORDER BY run')],[(1,'GER'),(2,'SOV'),(3,'ITA')])
+    def test_full_and_isolation(self):
+        for i in range(1,21):
+            self.assertEqual(self.rec.start(),i)
+            if i<20:self.rec.finish()
+        self.write(sample());self.rec.capture(True)
+        self.write(sample('b'))
+        self.assertRaises(Full,self.rec.capture,True)
+        self.assertEqual(self.rec.active,0)
+        self.assertEqual(self.rec.count(),20)
+        self.assertRaises(Full,self.rec.start)
+        self.assertRaises(sqlite3.IntegrityError,self.rec.worker.start,'overflow')
+        original=self.lib.space
+        self.rec.close()
+        self.lib.create('对照 A','Apex','V2')
+        self.lib.apply(self.opts);self.open()
+        self.assertEqual(self.rec.count(),0)
+        self.assertEqual(self.rec.start(),1)
+        self.assertFalse(record_paths(self.lib.path))
+        self.assertEqual(len(record_paths(self.lib.root/original)),1)
+    def test_zip_text_and_stats(self):
+        packed=self.root/'archive.zip'
+        with zipfile.ZipFile(packed,'w') as z:z.writestr('gamestate',sample())
+        first=analyze(packed);self.assertEqual(first['countries']['SOV']['MIL'],4)
+        self.write(sample('one','1936.1.2',43))
+        cache=self.root/'cache.json'
+        second=cached(self.source,cache)
+        self.write(sample('two','1936.1.3',49))
+        third=cached(self.source,cache)
+        rows=[dict(space='A',path=str(i),report=x) for i,x in enumerate([first,second,third])]
+        self.assertEqual(compare(rows,'GER','DIV')[1],[('A',2,46,46,43,49,3)])
+        self.assertEqual(compare(rows,'GER','DIV',False)[1][0][1],3)
+        self.assertEqual(compare(rows,'SOV','DIV')[2],2)
+        self.write(b'HOI4txt\ncountries={')
+        self.assertRaises(ValueError,analyze,self.source)
+    def test_no_auto_split(self):
+        self.rec.start(continuous=False)
+        for k in ('new','other'):
+            self.write(sample(k));self.rec.capture(True)
+        self.rec.finish()
+        self.assertEqual(len(record_paths(self.lib.path)),2)
+        self.assertEqual(self.rec.count(),1)
+    def test_legacy_partition(self):
+        from collector import Collector
+        source=self.root/'previous'/'apex.sqlite3'
+        prior=Collector(self.opts.logs,source)
+        with prior.c:
+            for i in range(21):prior.start(str(i))
+        prior.close()
+        library=Library(source,self.root)
+        self.assertEqual(len(library.list()),2)
+        self.assertEqual(sorted(len(list(p.glob('第 * 局'))) for p in library.root.iterdir()),[1,20])

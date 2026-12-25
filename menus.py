@@ -1,0 +1,113 @@
+"""Desktop commands and in-process language switching."""
+import os,sys,time,ctypes
+from PySide6.QtCore import Qt,QTimer
+from PySide6.QtGui import QAction
+from PySide6.QtWidgets import (QApplication,QDialog,QVBoxLayout,QMessageBox,QTextBrowser,
+    QTableWidget,QLineEdit,QDialogButtonBox)
+from i18n import choose,display,use
+from contract import ROOT,VERSION
+
+def switch_language(w):
+    from desktop import Window
+    import i18n
+    if w.feed.pending:return
+    target='en' if i18n.LANG=='zh' else 'zh'
+    w.lib.cfg['language']=target;w.lib.store()
+    w.opts.no_api=not bool(w.api.server)
+    run=w.runs.currentData();tag=w.tag
+    w.stop();use(target)
+    new=Window(w.opts,w.export_csv)
+    new.restoreGeometry(w.saveGeometry())
+    new.search.setText(w.search.text());new.filter.setCurrentIndex(w.filter.currentIndex())
+    new.tag=tag;new.reload()
+    new.runs.setCurrentIndex(max(0,new.runs.findData(run)))
+    new.tabs.setCurrentIndex(w.tabs.currentIndex())
+    app=QApplication.instance();app.main_window=new
+    app.aboutToQuit.connect(new.stop)
+    new.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen,w.testAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen))
+    new.show();w.close();w.deleteLater()
+
+def doc(w,file):
+    d=QDialog(w);d.resize(820,680);d.setWindowTitle(file)
+    v=QVBoxLayout(d);view=QTextBrowser();v.addWidget(view)
+    try:
+        s=(ROOT/file).read_text(encoding='utf-8-sig')
+        if file.endswith('.md'):view.setMarkdown(s)
+        else:view.setPlainText(s)
+    except OSError as ex:view.setPlainText(str(ex))
+    d.exec()
+
+def performance(w):
+    from desktop import label
+    d=QDialog(w);d.setWindowTitle(display('性能与诊断'));v=QVBoxLayout(d)
+    line=label();v.addWidget(line);d.setMinimumWidth(478)
+    class Counters(ctypes.Structure):
+        _fields_=[('cb',ctypes.c_uint32),('faults',ctypes.c_uint32),('peak',ctypes.c_size_t),
+                  ('working',ctypes.c_size_t),('other',ctypes.c_size_t*6)]
+    old=[time.monotonic(),time.process_time()]
+    def update():
+        now=time.monotonic();cpu=time.process_time()
+        pct=(cpu-old[1])*100/(max(.001,now-old[0])*(os.cpu_count() or 1))
+        old[:]=[now,cpu]
+        m=Counters();m.cb=ctypes.sizeof(m)
+        ctypes.windll.psapi.GetProcessMemoryInfo(ctypes.c_void_p(-1),ctypes.byref(m),m.cb)
+        def size(path):
+            try:return path.stat().st_size/1048576
+            except OSError:return 0
+        line.setText(choose('遥测主进程 · 每秒刷新','Telemetry process · updated every second')+
+            f'\n\nCPU    {pct:.2f}%      RAM    {m.working/1048576:.1f} MiB\n\n'+
+            '\n'.join(f'{k}      {size(w.opts.logs/k):,.1f} MiB' for k in ('game.log','error.log','ai.log'))+
+            '\nSQLite      '+f'{size(w.opts.db):,.1f} MiB\n\n'+
+            choose('不含游戏进程。长期测试推荐每周或每月采样。','Excludes HOI4. Use weekly or monthly capture for long runs.'))
+    timer=QTimer(d);timer.timeout.connect(update);timer.start(1000);update()
+    try:d.exec()
+    finally:timer.stop();d.deleteLater()
+
+def build(w,export_menu):
+    from updater import updates
+    from desktop import button
+    from panels import choose_columns
+    bar=w.menuBar()
+    def menu(name):return bar.addMenu(display(name))
+    def action(m,name,fn,shortcut=None):
+        a=QAction(display(name),m);a.triggered.connect(lambda checked=False:fn())
+        if shortcut:a.setShortcut(shortcut)
+        m.addAction(a);return a
+    f=menu('文件')
+    create=action(f,'新建工作区',w.create_btn.click,'Ctrl+N')
+    action(f,'打开工作区目录',lambda:os.startfile(w.lib.path),'Ctrl+Shift+O')
+    action(f,'存档与对比',w.inspect_saves,'Ctrl+O')
+    share=f.addMenu(display('导出 CSV'));share.addActions(export_menu.actions())
+    f.addSeparator();action(f,'退出',w.close,'Ctrl+Q')
+    f.aboutToShow.connect(lambda:create.setEnabled(w.create_btn.isEnabled()))
+    edit=menu('编辑')
+    def copy():
+        target=QApplication.focusWidget()
+        if isinstance(target,QLineEdit):target.copy()
+        elif hasattr(target,'copy_data'):target.copy_data(False)
+        else:w.table.copy_data(False)
+    action(edit,'查找国家',lambda:(w.search.setFocus(),w.search.selectAll()),'Ctrl+F')
+    action(edit,'复制当前表格',copy,'Ctrl+Shift+C')
+    action(edit,'自定义列',lambda:choose_columns(w))
+    edit.addSeparator()
+    paths=action(edit,'检测路径',w.detect_btn.click)
+    edit.aboutToShow.connect(lambda:paths.setEnabled(w.detect_btn.isEnabled()))
+    action(edit,'采集设置',w.settings);action(edit,'AI 接口',w.gateway)
+    view=menu('视图')
+    action(view,'刷新',w.reload,'F5');action(view,'切换主题',w.toggle_theme,'Ctrl+Shift+T')
+    action(view,'English / 简体中文',lambda:switch_language(w),'Ctrl+Shift+L')
+    view.addSeparator();action(view,'统计分析',w.compare_btn.click);action(view,'战争记录',w.wars.click)
+    view.addSeparator()
+    for i in range(w.tabs.count()):action(view,w.tabs.tabText(i),lambda j=i:w.tabs.setCurrentIndex(j))
+    helpmenu=menu('帮助')
+    action(helpmenu,'使用说明',lambda:doc(w,choose('使用说明.md','UserGuide.md')),'F1')
+    action(helpmenu,'功能介绍与发布说明',lambda:doc(w,choose('功能介绍与发布说明.md','ReleaseNotes.md')))
+    action(helpmenu,'性能与诊断',lambda:performance(w))
+    action(helpmenu,'检查更新',lambda:updates(w))
+    helpmenu.addSeparator()
+    action(helpmenu,'开源许可与源代码',lambda:doc(w,'NOTICE.md'))
+    action(helpmenu,'GPL-3.0-only',lambda:doc(w,'COPYING.txt'))
+    action(helpmenu,'打开程序目录',lambda:os.startfile(ROOT))
+    action(helpmenu,'关于 Apex Telemetry',lambda:QMessageBox.about(w,display('关于 Apex Telemetry'),
+        f'Apex Telemetry  v{VERSION}\n© 2026 Kiant\nGPL-3.0-only\n\n'+choose(
+            '开源的《钢铁雄心 IV》单机测试工具。\n源码、构建脚本及许可证随程序提供。','Open-source single-player test tool for Hearts of Iron IV.\nSource, build scripts and licenses are included.')))
