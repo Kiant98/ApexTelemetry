@@ -1,4 +1,4 @@
-# Apex Telemetry v1.4.0
+# Apex Telemetry v1.5.1
 
 **Copyright © 2026 Kiant · GPL-3.0-only**
 
@@ -28,3 +28,6 @@ The build writes the setup EXE and portable ZIP to the parent directory. Use a c
 - Windows and .NET Framework are provided by the operating system.
 
 Hearts of Iron IV and its game data belong to their respective owners. This project is unaffiliated with Paradox Interactive. The optional event mod uses locally installed game files. Do not redistribute generated game event copies, user saves, databases, logs, API keys or private configuration.
+
+
+The Workshop installer can be built with `python build_release.py --workshop`. It installs only the desktop application.

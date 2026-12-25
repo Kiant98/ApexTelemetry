@@ -76,9 +76,13 @@ def build(w,export_menu):
     f=menu('文件')
     create=action(f,'新建工作区',w.create_btn.click,'Ctrl+N')
     action(f,'打开工作区目录',lambda:os.startfile(w.lib.path),'Ctrl+Shift+O')
+    f.addAction(w.delete_run);f.addAction(w.delete_space)
     action(f,'存档与对比',w.inspect_saves,'Ctrl+O')
     share=f.addMenu(display('导出 CSV'));share.addActions(export_menu.actions())
-    f.addSeparator();action(f,'退出',w.close,'Ctrl+Q')
+    from close_behavior import CloseBehavior
+    f.addSeparator()
+    w.closing=CloseBehavior(w,f)
+    action(f,'退出',w.closing.exit_app,'Ctrl+Q')
     f.aboutToShow.connect(lambda:create.setEnabled(w.create_btn.isEnabled()))
     edit=menu('编辑')
     def copy():

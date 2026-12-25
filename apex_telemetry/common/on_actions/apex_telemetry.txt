@@ -1,4 +1,4 @@
-# Apex Telemetry 1.4 | country scope | observer only
+# Apex Telemetry 1.5.1 | country scope | observer only
 on_actions = {
     on_declare_war = { effect = { log = "AXT1 W TAG=[Root.GetTag] ACTION=DECLARE TO=[From.GetTag] |END" } }
     on_war_relation_added = { effect = { log = "AXT1 W TAG=[Root.GetTag] ACTION=JOIN TO=[From.GetTag] |END" } }

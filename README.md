@@ -2,11 +2,35 @@
 
 **钢铁雄心 IV 单机 AI 遥测与分析工具** · Windows x64 · 简体中文 / English · GPL-3.0-only
 
-[下载最新版本](https://github.com/Kiant98/ApexTelemetry/releases/latest) · [完整功能介绍](Apex%20Telemetry%20v1.4.0%20完整功能介绍.md) · [使用说明](使用说明.md) · [功能与发布说明](功能介绍与发布说明.md) · [本机 AI 接口](AI接口.md) · [English guide](UserGuide.md)
+[下载最新正式版](https://github.com/Kiant98/ApexTelemetry/releases/latest) · [完整功能介绍](Apex%20Telemetry%20v1.5.1%20完整功能介绍.md) · [使用说明](使用说明.md) · [功能与发布说明](功能介绍与发布说明.md) · [本机 AI 接口](AI接口.md) · [English guide](UserGuide.md)
 
 ![这是一个强大的钢铁雄心4模组开发者工具，该工具允许开发者在开启游戏开发者模式下，抓取游戏内的几乎所有数据及变化趋势](intro-zh.svg)
 
-**采集范围**　开启开发者模式（`-debug`）后，程序可以读取游戏写出的日志。国家快照和 AI 战略值需要启用 **Observer**，装备型号和编制明细按存档日期更新。仅分析已有存档无需开启开发者模式。引擎未公开的内部评分和逐师命令无法读取。
+## 安装方式
+
+本模组有两种安装方式，任选一种即可。
+
+**方式一　通过 Steam 创意工坊订阅**
+
+1. [订阅本模组](https://steamcommunity.com/sharedfiles/filedetails/?id=3862929253)。下载完成后，打开 Steam 库中的 `steamapps/workshop/content/394360/3862929253/` 文件夹。
+2. 找到并解压 `ApexTelemetry-Desktop-Windows-x64.zip`，运行其中的 `.exe` 安装程序。请选择订阅目录以外的安装位置。
+3. 在游戏启动器中启用 **Apex Telemetry - Workshop**。工坊版已包含探针，无需另装 Observer。
+
+**方式二　通过 GitHub 下载开源项目**
+
+访问 [Apex Telemetry 开源项目](https://github.com/Kiant98/ApexTelemetry)，按照项目说明从 [最新正式版](https://github.com/Kiant98/ApexTelemetry/releases/latest) 下载安装程序。安装时勾选 **Observer**，然后在游戏启动器中启用 **Apex Telemetry - Observer**。**无需订阅本模组。**
+
+## v1.5.1 使用提示
+
+关闭主窗口时，可选“直接退出”或“后台运行”。勾选“记住我的选择，设为默认操作”后，可在 **文件 → 关闭窗口时** 改回“每次询问”。后台运行会保留当前采集及已开启的本机接口。点击系统托盘图标恢复窗口，右键选择“退出”可彻底关闭。升级前请使用 **文件 → 退出** 或 Ctrl+Q。
+
+1. 打开程序并点击 **开始测试**，再启动游戏。每个游戏周采集一次国家快照和 AI 权重。首次显示可能需要一周以上及少量日志写盘时间。游戏不主动运行安装包。1.20.2.1 普通模式已实测周报，额外调试日志可加 `-debug`。
+2. **删除数据**。结束记录后，在工具栏“删除”或“文件”中选择“删除对局”或“删除工作区”。“跟随最新对局”指向当前最新一局，确认框列出实际编号。确认后永久删除对应记录、转存档、报告及目录里的导出文件，保留游戏原存档。删除最后一个工作区会新建空白基线。对局编号不重排，20 局上限按保留的对局数量计算。
+3. **多个 AI 工具**。将“AI 接口”里的 MCP 配置分别加入各客户端。每个客户端启动独立的桥接进程，可同时读取当前工作区。列表显示工具名、协议、会话简称、最近活动、最近调用和请求数，自动刷新间隔 3 秒，也可点“刷新”。MCP 每 20 秒发送心跳，75 秒无响应移除。HTTP 显示最近 5 分钟成功访问的客户端。名称由客户端提供，不用于身份验证。
+4. 工坊更新探针后，如有新版桌面程序，解压并安装到原程序目录即可保留工作区。单机测试用，脚本可能影响校验和与成就。下文中的本地 Observer 安装步骤只用于独立发行版。
+
+
+**采集范围**　开启开发者模式（`-debug`）后，程序可以读取游戏写出的日志。国家快照和 AI 战略值需要启用工坊探针或独立版 **Observer**，装备型号和编制明细按存档日期更新。仅分析已有存档无需开启开发者模式。引擎未公开的内部评分和逐师命令无法读取。
 
 ## 界面预览 · Screenshots
 
@@ -37,14 +61,14 @@ v1.5.0 实机截图已遮挡国家名称和 TAG。多国对比图中，列表、
 
 ## 开始使用
 
-1. 前往 [Releases](https://github.com/Kiant98/ApexTelemetry/releases)。下载名称含 **Setup** 的安装程序，或解压 **Portable** 压缩包后运行 `ApexTelemetry.exe`。安装程序未签名，发行页附 SHA-256 校验文件。
+1. 前往 [最新正式版](https://github.com/Kiant98/ApexTelemetry/releases/latest)。下载名称含 **Setup** 的安装程序，或解压 **Portable** 压缩包后运行 `ApexTelemetry.exe`。安装程序未签名，发行页附 SHA-256 校验文件。
 2. 选择可写的程序目录。如需国家快照和 AI 战略值，勾选 **Observer**，核对游戏用户目录下的 `mod` 文件夹，在启动器的单机测试播放集中启用并重启游戏。仅分析存档可以不安装探针。
 3. 创建工作区，开始测试，再推进游戏。新装探针默认每周采样。工具会按工作区和对局转存自动存档，请留意磁盘空间。
 4. 通过 **全部国家**、**趋势与关联**、**战争记录** 和 **统计分析** 查看多国、多阵营和跨工作区对比。用 **Ctrl+Shift+L** 切换语言。
 
 ## 完整功能介绍
 
-点击下方章节展开 28 项功能和一套 AI 对照测试示例，也可以[连续阅读全文](Apex%20Telemetry%20v1.4.0%20完整功能介绍.md)。
+点击下方章节展开 28 项功能和一套 AI 对照测试示例，也可以[连续阅读全文](Apex%20Telemetry%20v1.5.1%20完整功能介绍.md)。
 
 <details>
 <summary><strong>一、安装与数据采集</strong>　1–4</summary>
@@ -148,7 +172,7 @@ ApexTelemetry/
 - 可添加、删除、拖动排列列表中的指标列，保存常用布局，也可使用默认、工业、兵力等预设。
 - 支持按一级、二级、三级分类展开查找，或通过指标名称、原生变量名和指标代码搜索。
 - 点击列标题排序，双击具体数值查看该项指标的历史趋势。
-- v1.4.0 的统一指标字典包含 **259 项**，其中有 222 个探针字段、17 个存档专用字段、18 个装备净余缺指标和 2 个历史兼容字段。具体型号、编制和地区等明细另表展示。
+- v1.5.1 的统一指标字典包含 **259 项**，其中有 222 个探针字段、17 个存档专用字段、18 个装备净余缺指标和 2 个历史兼容字段。具体型号、编制和地区等明细另表展示。
 
 ### 11、查看单个国家或全部国家
 
@@ -337,11 +361,19 @@ Apex Telemetry 面向《钢铁雄心 IV》1.20.x 单机观察和开发测试，�
 
 ## English
 
+When closing the window, choose **Exit the app** or **Run in background**. Select **Remember my choice** to skip the prompt. Change this under **File → When closing the window**. Active recording and the local API keep running in the background. Click the tray icon to restore the window. Before upgrading, use **File → Exit**, Ctrl+Q or the tray menu’s **Exit** command.
+
 Apex Telemetry is a Windows tool for Hearts of Iron IV mod developers. Track changes across countries, production, equipment and armed forces using debug logs, Observer snapshots and archived saves. The game engine determines which data is available.
 
-[Download for Windows x64](https://github.com/Kiant98/ApexTelemetry/releases/latest) · [Full feature guide in Chinese](Apex%20Telemetry%20v1.4.0%20完整功能介绍.md) · [User guide](UserGuide.md) · [Release notes](ReleaseNotes.md)
+[Download stable for Windows x64](https://github.com/Kiant98/ApexTelemetry/releases/latest) · [Full feature guide in Chinese](Apex%20Telemetry%20v1.5.1%20完整功能介绍.md) · [User guide](UserGuide.md) · [Release notes](ReleaseNotes.md)
 
 Choose **Setup** for installation or **Portable** for a standalone folder. Use `English.cmd` or **Ctrl+Shift+L** to switch languages. Observer is optional for save analysis. For live snapshots, enable it in a single-player playset and restart HOI4. The installer is unsigned. Check the release SHA-256 file before running it.
+
+## 测试与预发布 / Preview builds
+
+[测试版 Beta](RELEASING.md#测试版-beta) · [预发布版 RC](RELEASING.md#预发布版-rc) · [版本与发布规则](RELEASING.md)
+
+程序只检查正式版更新。测试版和预发布版请单独下载，建议使用工作区副本试用。
 
 ## 开发与许可 / Development and license
 

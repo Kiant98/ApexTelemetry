@@ -204,6 +204,49 @@ class Library:
     def apply(self,opts):
         opts.db=self.db;opts.logs=Path(self.cfg['paths']['logs']);opts.mod_dir=Path(self.cfg['paths']['mods'])
         opts.saves=Path(self.cfg['paths']['saves']);opts.lib=self
+    def remove(self,ident,run=None):
+        """Called only after the UI's writers and readers have been stopped."""
+        if ident!=self.space or ident not in self.list():raise ValueError('Workspace changed')
+        folder=self.path
+        def real_child(path,parent):
+            if (path.is_symlink() or path.is_junction() or path.resolve().parent!=parent.resolve()
+                    or not path.is_dir()):raise ValueError('Unsafe workspace path: '+str(path))
+        real_child(folder,self.root)
+        if self.meta.get('id')!=ident or not self.db.is_file() or self.db.resolve()!=folder.resolve()/self.db.name:
+            raise ValueError('Invalid workspace metadata')
+        if run is not None and (type(run)!=int or run<=0):raise ValueError('Invalid run')
+        target=folder if run is None else folder/f'第 {run:02} 局'
+        staged=target.with_name('.pending-delete-'+uuid.uuid4().hex)
+        moved=False
+        try:
+            with contextlib.closing(connect(self.db)) as c,c:
+                c.execute('BEGIN IMMEDIATE')
+                row=c.execute("SELECT val FROM state WHERE key='recording'").fetchone()
+                if row and json.loads(row[0]).get('id'):raise ValueError('Stop recording first')
+                if run is not None:
+                    if not c.execute('SELECT 1 FROM runs WHERE id=?',(run,)).fetchone():raise ValueError('Unknown run')
+                    if target.exists() or target.is_symlink() or target.is_junction():
+                        real_child(target,folder)
+                        if read(target/'对局信息.json',{}).get('run')!=run:raise ValueError('Run metadata mismatch')
+                        target.rename(staged);moved=True
+                    c.execute("INSERT INTO state VALUES('next_run',?) ON CONFLICT(key) DO UPDATE SET val=CAST(max(CAST(val AS INTEGER),?) AS TEXT)",(str(run+1),run+1))
+                    c.execute('DELETE FROM force_index WHERE aid IN (SELECT id FROM archives WHERE run=?)',(run,))
+                    for name in ('forces','save_samples','archives','sessions','war_periods','latest','records'):
+                        c.execute(f'DELETE FROM {name} WHERE run=?',(run,))
+                    c.execute("DELETE FROM state WHERE key='offsets' AND json_extract(val,'$.run')=?",(run,))
+                    c.execute('DELETE FROM runs WHERE id=?',(run,))
+            if run is None:
+                folder.rename(staged);moved=True
+                remaining=self.list()
+                if remaining:self.select(next(iter(remaining)))
+                else:self.create('原版基线','原版')
+        except Exception:
+            if moved and not target.exists():staged.rename(target)
+            if run is None and folder.exists():self.select(ident)
+            raise
+        if moved:
+            try:shutil.rmtree(staged)
+            except OSError as e:raise OSError(f'Deleted from library. Check remaining files in {staged}: {e}') from e
 
 class Full(Exception):pass
 class Recorder:
@@ -233,8 +276,11 @@ class Recorder:
         try:version=read(Path(self.opts.lib.cfg['paths']['game'])/'launcher-settings.json',{}).get('rawVersion','')
         except (ValueError,OSError):version=''
         with self.c:
-            run=self.worker.start(note.strip()[:100] or '游戏测试')
-            root=self.folder/f'第 {run:02} 局';tree(root)
+            run=self.worker.start(note.strip()[:100] or '游戏测试',self.get('next_run',1))
+            self.put('next_run',run+1)
+            root=self.folder/f'第 {run:02} 局'
+            if root.exists():raise FileExistsError(str(root))
+            tree(root)
             transaction(root/'对局信息.json',dict(run=run,started=now(),note=note,workspace=self.opts.lib.meta,
                         launcher_mods=mods,game_version=version,continuous=continuous))
             self.c.execute("INSERT INTO sessions VALUES (?,NULL,'',?,'live')",(run,note))

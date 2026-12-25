@@ -1,7 +1,8 @@
 """Versioned local API. Independent SQLite read transactions only."""
 import contextlib, http.server, json, re, secrets, sqlite3, threading
 from pathlib import Path
-from urllib.parse import urlsplit,parse_qs
+from urllib.parse import urlsplit,parse_qs,unquote
+import time,unicodedata
 from collector import dashboard, unpack,has_archive
 from contract import OPS, PORT, PREFIX, KEY, VERSION, openapi
 from probe import FIELDS,DIP,CATEGORIES
@@ -131,6 +132,34 @@ def query(c,op,args,state):
         result.update(has_more=len(items)>limit,next_after=items[min(len(items),limit)-1]['id'] if items else p.get('after',0))
     return dict(result,items=items[:limit])
 
+class Clients:
+    """Only authenticated activity, kept in memory and bounded per running API."""
+    def __init__(self):
+        self.lock=threading.Lock();self.entries={}
+    def expire(self,now):
+        for key,row in list(self.entries.items()):
+            if now-row['seen']> (75 if row['transport']=='MCP' else 300):del self.entries[key]
+    def touch(self,headers,operation):
+        name=unquote(headers.get('X-Apex-Client','')[:720]) or headers.get('User-Agent','')[:80]
+        name=''.join(ch for ch in name if not unicodedata.category(ch).startswith('C')).strip()[:64] or 'HTTP'
+        sid=headers.get('X-Apex-Session','')
+        if not re.fullmatch('[A-Za-z0-9_.-]{1,80}',sid):sid=''
+        transport='MCP' if sid and headers.get('X-Apex-Protocol')=='MCP' else 'HTTP'
+        key=(transport,name,sid)
+        with self.lock:
+            now=time.monotonic();self.expire(now)
+            if operation=='disconnect':
+                self.entries.pop(key,None);return
+            if key not in self.entries and len(self.entries)>=128:
+                del self.entries[min(self.entries,key=lambda k:self.entries[k]['seen'])]
+            row=self.entries.setdefault(key,dict(name=name,transport=transport,session=sid[:8],calls=0,op=''))
+            row.update(seen=now,when=time.strftime('%H:%M:%S'))
+            if operation!='heartbeat':row.update(calls=row['calls']+1,op=operation)
+    def snapshot(self):
+        with self.lock:
+            self.expire(time.monotonic())
+            return sorted((dict(x) for x in self.entries.values()),key=lambda x:-x['seen'])
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self,*args): pass
     def setup(self):
@@ -156,7 +185,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_json(401,{'error':'Bearer token required'})
         try:
             u=urlsplit(self.path)
-            if u.path=='/openapi.json': return self.send_json(200,openapi(port))
+            if u.path==PREFIX+'presence':
+                self.server.clients.touch(self.headers,'disconnect' if self.headers.get('X-Apex-State')=='closed' else 'heartbeat')
+                return self.send_json(200,{'ok':True})
+            if u.path=='/openapi.json':
+                self.server.clients.touch(self.headers,'openapi')
+                return self.send_json(200,openapi(port))
             op=u.path.removeprefix(PREFIX)
             if not u.path.startswith(PREFIX) or op not in OPS: raise LookupError('Unknown operation')
             params=parse_qs(u.query,keep_blank_values=True,strict_parsing=True,max_num_fields=8)
@@ -164,6 +198,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with contextlib.closing(reader(self.server.db)) as c:
                 c.execute('BEGIN')
                 result=query(c,op,{k:v[0] for k,v in params.items()},self.server.status())
+            self.server.clients.touch(self.headers,op)
             self.send_json(200,result)
         except LookupError as e: self.send_json(404,{'error':str(e)})
         except ValueError as e: self.send_json(400,{'error':str(e)})
@@ -184,10 +219,14 @@ class API:
         if not re.fullmatch('[A-Za-z0-9_-]{32,100}',key): raise ValueError('令牌文件格式不正确')
         srv=http.server.ThreadingHTTPServer(('127.0.0.1',self.port),Handler)
         srv.db,srv.key,srv.status=self.db,key,self.status
+        srv.clients=Clients()
         self.port=srv.server_port
         self.server=srv
         self.thread=threading.Thread(target=srv.serve_forever,args=(.12,),daemon=True)
         self.thread.start()
+    def clients(self):
+        server=self.server
+        return server.clients.snapshot() if server else []
     def stop(self):
         if self.server:
             self.server.shutdown()

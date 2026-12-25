@@ -37,6 +37,42 @@ class ArchiveTest(unittest.TestCase):
         os.utime(self.source,(1300000000+self.seq,1300000000+self.seq))
         self.seq+=1
     seq=0
+    def test_delete(self):
+        first=self.lib.space
+        self.rec.start('first')
+        with self.assertRaises(ValueError):self.lib.remove(first,1)
+        with self.assertRaises(ValueError):self.lib.remove(first)
+        self.write(sample());self.rec.capture(True)
+        self.log.write_text(''.join(lines()),encoding='utf8');self.rec.finish()
+        self.rec.start('second');self.rec.finish()
+        self.rec.close()
+        with self.assertRaises(ValueError):self.lib.remove('../other',1)
+        self.lib.remove(first,1)
+        self.assertFalse((self.lib.path/'第 01 局').exists())
+        self.assertTrue((self.lib.path/'第 02 局').exists())
+        self.assertEqual(self.source.read_bytes(),sample())
+        self.open()
+        for table in ('records','latest','war_periods','archives','save_samples','forces','force_index'):
+            self.assertEqual(self.rec.c.execute('SELECT count(*) FROM '+table).fetchone()[0],0)
+        self.assertEqual(self.rec.count(),1)
+        self.rec.close();self.lib.remove(first,2);self.open()
+        self.assertEqual(self.rec.start('next'),3)
+        self.rec.finish();self.rec.close()
+        self.lib.create('test space')
+        self.lib.remove(self.lib.space)
+        self.assertEqual(first,self.lib.space)
+        self.lib.remove(first)
+        self.assertEqual(len(self.lib.list()),1)
+        self.lib.apply(self.opts);self.open()
+        self.assertEqual(self.rec.count(),0)
+        self.assertTrue(self.source.is_file())
+    def test_delete_rollback(self):
+        self.rec.start();self.rec.finish()
+        self.rec.c.execute("CREATE TRIGGER fail BEFORE DELETE ON runs BEGIN SELECT RAISE(ABORT,'test'); END")
+        self.rec.close()
+        with self.assertRaises(sqlite3.IntegrityError):self.lib.remove(self.lib.space,1)
+        self.assertTrue((self.lib.path/'第 01 局/对局信息.json').is_file())
+        self.open();self.assertEqual(self.rec.count(),1)
     def test_resume_and_archive(self):
         self.write(sample('old'))
         self.rec.start('first')

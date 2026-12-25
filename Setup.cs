@@ -9,8 +9,8 @@ using System.Linq;
 using System.Reflection;
 using System.Collections.Generic;
 using System.Windows.Forms;
-[assembly:AssemblyVersion("1.4.0.0")]
-[assembly:AssemblyFileVersion("1.4.0.0")]
+[assembly:AssemblyVersion("1.5.1.0")]
+[assembly:AssemblyFileVersion("1.5.1.0")]
 [assembly:AssemblyCompany("Kiant")]
 [assembly:AssemblyProduct("Apex Telemetry")]
 class Setup : Form {
@@ -38,13 +38,17 @@ class Setup : Form {
         if(c is Button){((Button)c).FlatStyle=FlatStyle.Flat;c.Cursor=Cursors.Hand;}
     }
     void Translate(){
-        Text="Apex Telemetry 1.4.0 · "+tr("安装程序","Setup");
+        Text="Apex Telemetry 1.5.1 · "+tr("安装程序","Setup");
         lang.Text=tr("English","简体中文");
         subtitle.Text=tr("钢铁雄心 IV · 本地遥测工具     /     Kiant     /     GPL-3.0-only","Hearts of Iron IV · Local telemetry     /     Kiant     /     GPL-3.0-only");
         app.Text=tr("程序目录 · 请使用可写的独立文件夹，升级时保留数据","Application folder · Select a writable dedicated folder. Existing data is kept.");
         browse.Text=pick.Text=tr("浏览…","Browse…");find.Text=tr("重新检测","Detect");
         observer.Text=tr("安装或更新 Observer 采集模组","Install or update the Observer mod");
         probe.Text=tr("本地模组目录 · 请在启动器的单机测试播放集内启用","HOI4 user mod folder · Enable Observer in a single-player test playset.");
+#if WORKSHOP
+        observer.Text=tr("创意工坊版 · 已包含采集模组","Steam Workshop edition · Probe included");
+        probe.Text=tr("在启动器勾选 Apex Telemetry - Workshop 即可，无需再安装 Observer。","Enable Apex Telemetry - Workshop in the launcher. No extra Observer required.");
+#endif
         shortcut.Text=tr("创建桌面快捷方式","Create desktop shortcut");
         run.Text=tr("安装后打开程序","Launch after setup");
         go.Text=tr("安装","Install");
@@ -67,7 +71,7 @@ class Setup : Form {
         FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;
         BackColor=Color.FromArgb(245,249,250);ForeColor=Color.FromArgb(24,51,60);
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        var heading=new Label(){Text="Apex Telemetry   1.4.0",Font=new Font("Segoe UI",19,FontStyle.Bold)};
+        var heading=new Label(){Text="Apex Telemetry   1.5.1",Font=new Font("Segoe UI",19,FontStyle.Bold)};
         Add(heading,28,18,490,43);Add(lang,552,22,108,34);Add(subtitle,30,66,630,27);
         Add(app,30,111,640,24);Add(dest,30,139,515,32);Add(browse,555,136,105,34);
         Add(observer,30,191,620,28);Add(probe,30,223,630,25);
@@ -81,6 +85,11 @@ class Setup : Form {
         dest.Text=Arg("--target",File.Exists(Path.Combine(beside,"ApexTelemetry.exe"))?beside:standard);
         mods.Text=Detect();observer.Checked=true;run.Checked=true;shortcut.Checked=true;
         observer.CheckedChanged+=delegate{mods.Enabled=pick.Enabled=find.Enabled=observer.Checked;Describe();};
+#if WORKSHOP
+        observer.Checked=false;observer.Enabled=false;
+        mods.Visible=pick.Visible=find.Visible=false;
+        dest.Text=Arg("--target",standard);
+#endif
         Shown+=delegate{mods.SelectionStart=mods.TextLength;mods.ScrollToCaret();};
         mods.TextChanged+=delegate{Describe();};lang.Click+=delegate{en=!en;Translate();};
         browse.Click+=delegate{Browse(dest);};pick.Click+=delegate{Browse(mods);};find.Click+=delegate{mods.Text=Detect();mods.SelectionStart=mods.TextLength;mods.ScrollToCaret();Describe();};
@@ -135,6 +144,9 @@ class Setup : Form {
             }
             string exe=Path.Combine(root,"ApexTelemetry.exe");
             string args="--configure --lang "+(en?"en":"zh")+(observer.Checked?" --install --mod-dir "+Q(mod):"");
+#if WORKSHOP
+            args+=" --workshop";
+#endif
             using(Process p=Process.Start(new ProcessStartInfo(exe,args){WorkingDirectory=root,UseShellExecute=false})){
                 p.WaitForExit();if(p.ExitCode!=0)throw new Exception(tr("配置失败，请核对模组目录。","Configuration failed. Check the mod folder."));
             }
@@ -177,6 +189,11 @@ class Setup : Form {
                 form.dest.Text=Path.Combine(tmp,"app");form.mods.Text=Path.Combine(tmp,"mod");
                 form.shortcut.Checked=false;form.run.Checked=false;form.en=true;
                 form.Install();
+#if WORKSHOP
+                string cfg=Path.Combine(tmp,"app","data","desktop.json");
+                bool ok=!form.observer.Checked&&!Directory.Exists(form.mods.Text)&&File.Exists(cfg)
+                    && File.ReadAllText(cfg).Replace(" ","").Contains("\"workshop\":true");
+#else
                 if(!File.Exists(Path.Combine(tmp,"mod","apex_telemetry.mod")))return 1;
                 string code=Path.Combine(tmp,"mod","apex_telemetry","common","on_actions","apex_telemetry.txt");
                 string old=File.ReadAllText(code);
@@ -187,6 +204,7 @@ class Setup : Form {
                 bool ok=File.ReadAllText(Path.Combine(tmp,"app","data","marker"))=="preserve" && File.ReadAllText(code).Contains("on_monthly =");
                 form.dest.Text=Path.Combine(tmp,"app-only");form.observer.Checked=false;form.mods.Text=Path.Combine(tmp,"mod-only");
                 form.Install();ok=ok&&!Directory.Exists(form.mods.Text);
+#endif
                 File.WriteAllText(Path.Combine(Path.GetTempPath(),"ApexSetupTestResult.txt"),tmp);
                 return ok?0:1;
             }

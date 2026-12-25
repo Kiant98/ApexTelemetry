@@ -29,6 +29,7 @@ class TestAPI(unittest.TestCase):
         finally:conn.close()
     def test_contract(self):
         self.assertEqual(self.raw('/api/v1/countries',auth=False)[0],401)
+        self.assertFalse(self.api.clients())
         self.assertEqual(self.raw('/api/v1/status','POST')[0],405)
         self.assertEqual(self.raw('/api/v1/country?tag=x')[0],400)
         self.assertEqual(self.raw('/api/v1/history?tag=GER&field=MISSING')[0],400)
@@ -52,6 +53,28 @@ class TestAPI(unittest.TestCase):
         tail=self.req('changes',{'after':page['next_after']})
         self.assertEqual([x['id'] for x in tail['items']],[2,3])
         self.assertFalse(tail['has_more'])
+    def test_multiple_clients(self):
+        from bridge import Session
+        from concurrent.futures import ThreadPoolExecutor
+        clients=[Session(self.api.port,self.api.keyfile) for _ in range(3)]
+        try:
+            for s,name in zip(clients,['客户端','Tool B','Tool B']):s.start({'clientInfo':{'name':name}})
+            with ThreadPoolExecutor(3) as pool:
+                rows=list(pool.map(lambda s:call('countries',{},s.port,s.keyfile,s.headers),clients))
+            self.assertTrue(all(r['total']==2 for r in rows))
+            seen=self.api.clients()
+            self.assertEqual(len({r['session'] for r in seen}),3)
+            self.assertTrue(all(r['calls']==1 and r['op']=='countries' for r in seen))
+            self.assertIn('客户端',[r['name'] for r in seen])
+            clients[0].announce()
+            self.assertEqual(self.api.clients()[0]['calls'],1)
+        finally:
+            for s in clients:s.close()
+        self.assertFalse(self.api.clients())
+        self.raw('/api/v1/status')
+        self.assertEqual(self.api.clients()[0]['transport'],'HTTP')
+        for row in self.api.server.clients.entries.values():row['seen']-=301
+        self.assertFalse(self.api.clients())
     def test_stdio(self):
         reqs=[('initialize',{'protocolVersion':'2025-11-25'}),('notifications/initialized',{}),
               ('tools/list',{}),('tools/call',{'name':'apex_country','arguments':{'tag':'GER'}}),

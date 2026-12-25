@@ -1,5 +1,5 @@
 """Workspace toolbar, directory setup, multi-save inspector."""
-from i18n import display
+from i18n import display,choose
 import csv, contextlib, hashlib, json, os, threading, queue, time
 from pathlib import Path
 from PySide6.QtCore import Qt,QTimer,QThread,Signal
@@ -66,6 +66,13 @@ class Studio:
         self.fill_spaces();bar.addWidget(self.spaces,1)
         self.spaces.activated.connect(self.choose_space)
         self.create_btn=button('＋ 新建',self.new_space);bar.addWidget(self.create_btn)
+        from PySide6.QtWidgets import QMenu
+        self.remove_btn=QPushButton(choose('删除','Delete'))
+        self.remove_btn.setEnabled(False)
+        options=QMenu(self.remove_btn)
+        self.delete_run=options.addAction(choose('删除对局…','Delete run…'),lambda:self.confirm_remove(False))
+        self.delete_space=options.addAction(choose('删除工作区…','Delete workspace…'),lambda:self.confirm_remove(True))
+        self.remove_btn.setMenu(options);bar.addWidget(self.remove_btn)
         bar.addWidget(button('目录',lambda:os.startfile(self.lib.path)))
         from warview import show_wars
         bar.addWidget(self.runs,1)
@@ -93,6 +100,9 @@ class Studio:
         active=self.feed.active
         ready=self.feed.rev!=-1 and not self.feed.pending and self.feed.thread.is_alive()
         for b in (self.spaces,self.create_btn,self.detect_btn):b.setEnabled(ready and not active)
+        self.remove_btn.setEnabled(ready and not active)
+        self.delete_run.setEnabled(bool(ready and not active and self.feed.count and self.world.get('run')))
+        self.delete_space.setEnabled(ready and not active)
         self.capture_btn.setEnabled(ready and (bool(active) or self.feed.count<MAX_RUNS))
         self.capture_btn.setText(display('结束本局' if active else '工作区已满' if self.feed.count>=MAX_RUNS else '开始测试'))
         self.counter.setText(display(f'{self.feed.count} / 20 局'))
@@ -100,14 +110,42 @@ class Studio:
         if self.feed.error:
             self.status.setText(display('●  需要检查'))
             self.line.setText(display(self.feed.error))
-    def switch(self):
+    def confirm_remove(self,workspace):
+        if self.feed.pending or self.feed.active or not self.remove_btn.isEnabled():return
+        ident=self.lib.space
+        run=None if workspace else self.world.get('run')
+        if not workspace and not run:return
+        path=self.lib.path if workspace else self.lib.path/f'第 {run:02} 局'
+        title=choose('删除工作区','Delete workspace') if workspace else choose('删除对局','Delete run')
+        target=self.lib.meta['name']+' / '+(choose(f'全部 {self.feed.count} 局',f'All {self.feed.count} runs')
+                if workspace else choose(f'第 {run} 局',f'Run {run}'))
+        msg=QMessageBox(self);msg.setIcon(QMessageBox.Icon.Warning)
+        msg.setWindowTitle(title);msg.setTextFormat(Qt.TextFormat.PlainText)
+        msg.setText(target+'\n'+str(path))
+        note=choose('永久删除该范围内的记录、转存档、报告和导出文件。游戏原存档不受影响。此操作无法撤销。',
+                    'Permanently delete these records, archived saves, reports and exports. Original game saves are unchanged. This cannot be undone.')
+        if workspace and len(self.lib.list())==1:
+            note+=choose('\n删除后将创建空白的原版基线工作区。','\nAn empty baseline workspace will be created.')
+        msg.setInformativeText(note)
+        confirm=msg.addButton(title,QMessageBox.ButtonRole.DestructiveRole)
+        cancel=msg.addButton(choose('取消','Cancel'),QMessageBox.ButtonRole.RejectRole)
+        msg.setDefaultButton(cancel);msg.setEscapeButton(cancel);msg.exec()
+        if msg.clickedButton()!=confirm or self.feed.pending or self.feed.active:return
+        self.switch(lambda:self.lib.remove(ident,run))
+    def switch(self,mutation=None):
         self.timer.stop();up=bool(self.api.server)
-        self.api.stop();self.feed.stop();self.lib.apply(self.opts)
+        self.api.stop();self.feed.stop();self.atlas.stop();self.relations.stop()
+        error=None
+        if mutation:
+            try:mutation()
+            except Exception as exc:error=str(exc)
+        self.lib.apply(self.opts)
         self.rev=None;self.runs.blockSignals(True);self.runs.clear();self.runs.blockSignals(False)
         self.search.clear();self.filter.setCurrentIndex(0)
         self.feed=Feed(self.opts);self.api=API(self.opts.db,self.feed.state,self.opts.port,self.lib.base/'api.key')
         self.switch_api(up);self.fill_spaces();self.sync_bar()
         self.reload();self.timer.start();QTimer.singleShot(150,self.poll)
+        if error:QMessageBox.warning(self,choose('删除操作提示','Deletion notice'),error)
     def choose_space(self,*_):
         ident=self.spaces.currentData()
         if self.feed.active or self.feed.pending:self.fill_spaces();return
@@ -129,7 +167,10 @@ class Studio:
         if self.feed.active:self.feed.submit('finish')
         else:
             d,l=dialog(self,'开始游戏测试')
-            l.addWidget(label(f"{self.lib.meta['name']}   /   第 {self.feed.count+1} 局",WHITE,17,True))
+            from local_api import reader
+            with contextlib.closing(reader(self.opts.db)) as c:
+                next_id=c.execute("SELECT max(coalesce(max(id),0)+1,coalesce((SELECT CAST(val AS INTEGER) FROM state WHERE key='next_run'),1)) FROM runs").fetchone()[0]
+            l.addWidget(label(f"{self.lib.meta['name']}   /   第 {next_id} 局",WHITE,17,True))
             note=QLineEdit();note.setPlaceholderText(display('本次测试备注（可选）'));l.addWidget(note)
             auto=QCheckBox(display('连续测试，检测到新开局或读档时自动分局'));auto.setChecked(True);l.addWidget(auto)
             msg=label('从现在开始记录新日志，并复制存档目录中新写入的自动存档。建议在开局前开始。若需要跨重启或读档延续同一局，请取消连续分局。',GRAY)

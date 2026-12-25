@@ -113,7 +113,7 @@ DIP = dict(prepare_for_war='备战',declare_war='宣战',conquer='征服',invade
            support='支持',send_volunteers_desire='志愿军')
 TARGETS = 'GER SOV ENG USA JAP ITA FRA CHI'
 NAME = 'apex_telemetry'
-DESCRIPTOR = '''version="1.4.0"
+DESCRIPTOR = '''version="1.5.1"
 tags={ "Utilities" }
 name="Apex Telemetry - Observer"
 supported_version="1.20.*"
@@ -160,7 +160,7 @@ def make_probe(targets=TARGETS, interval='daily', diplomacy='weekly'):
     if rel:
         hooks.setdefault(diplomacy,[]).extend(['if = { limit = { is_ai = yes }']+['    '+x for x in rel]+['}'])
     # on_daily/weekly/monthly already execute at country scope. No world loop.
-    out=['# Apex Telemetry 1.4 | country scope | observer only','on_actions = {']
+    out=['# Apex Telemetry 1.5.1 | country scope | observer only','on_actions = {']
     for hook,code in [('on_declare_war','DECLARE'),('on_war_relation_added','JOIN'),('on_capitulation','CAPITULATE'),('on_peaceconference_ended','CONFERENCE')]:
         target='' if code=='CONFERENCE' else ' TO=[From.GetTag]'
         out.append(f'    {hook} = {{ effect = {{ log = "AXT1 W TAG=[Root.GetTag] ACTION={code}{target} |END" }} }}')

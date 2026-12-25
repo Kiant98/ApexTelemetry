@@ -310,6 +310,7 @@ class Window(QMainWindow,Studio):
 
     def poll(self):
         if self.stopped:return
+        if self.api.server:self.show_clients_count()
         rev=self.feed.rev
         self.sync_bar()
         if rev==-1:return
@@ -510,6 +511,11 @@ class Window(QMainWindow,Studio):
         for k,v in [('日志目录',self.opts.logs),('记录库',self.opts.db)]:
             l=label(k+'    '+str(v),GRAY,12)
             l.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse);l.setWordWrap(True);lay.addWidget(l)
+        if self.lib.cfg.get('workshop'):
+            from i18n import choose
+            desc=label(choose('创意工坊探针每周采集一次。请在启动器中仅启用 Apex Telemetry - Workshop，无需安装本地 Observer。','The Workshop probe samples weekly. Enable Apex Telemetry - Workshop without a second Observer.'),AMBER)
+            desc.setWordWrap(True);lay.addWidget(desc)
+            lay.addWidget(button('完成',dlg.accept));dlg.exec();return
         desc=label('仅用于单人观察测试。以下为安装参数，安装后需在测试播放集中启用 Apex Telemetry - Observer 并重启游戏。',AMBER)
         desc.setWordWrap(True);lay.addWidget(desc)
         opts=[('daily','每天'),('weekly','每周'),('monthly','每月')]
@@ -534,11 +540,35 @@ class Window(QMainWindow,Studio):
             except (OSError,ValueError,OverflowError) as e:self.api_error=str(e)
         else:self.api.stop()
         self.api_state.setText(display(f'●   AI 接口   127.0.0.1:{self.api.port}' if self.api.server else ('接口启动失败 · 点击 AI 接口查看' if self.api_error else '本机接口已关闭')))
+        if self.api.server:self.show_clients_count()
+    def show_clients_count(self):
+        from i18n import choose
+        entries=self.api.clients()
+        self.api_state.setText(choose('●  AI 接口','●  API')+f'  127.0.0.1:{self.api.port}  ·  '+choose(f'{len(entries)} 个接入会话',f'{len(entries)} sessions'))
+        self.api_state.setToolTip('\n'.join(f"{e['transport']}  ·  {e['name']}" for e in entries).replace('<','＜'))
     def gateway(self):
-        dlg=QDialog(self);dlg.setWindowTitle(display('AI 工具接入'));dlg.resize(660,510)
+        from i18n import choose
+        dlg=QDialog(self);dlg.setWindowTitle(display('AI 工具接入'));dlg.resize(790,650)
         lay=QVBoxLayout(dlg);lay.setContentsMargins(22,18,22,18);lay.setSpacing(12)
         line=row();line.addWidget(label('本机只读接口',WHITE,18,True));line.addStretch();toggle=QPushButton();line.addWidget(toggle);lay.addLayout(line)
         info=label('',MINT);info.setWordWrap(True);lay.addWidget(info)
+        head=row();lay.addLayout(head);summary=label('',WHITE,14,True);head.addWidget(summary);head.addStretch()
+        listing=table(choose(['工具名称','协议','会话','上次活动','最近调用','请求数'],
+                             ['Client','Protocol','Session','Last seen','Last call','Calls']))
+        listing.verticalHeader().hide();listing.setMinimumHeight(118);lay.addWidget(listing,1)
+        hint=label(choose('MCP 每 20 秒报告在线状态，75 秒无响应后移除。HTTP 显示最近 5 分钟的已验证访问。',
+                          'MCP heartbeat every 20s, expires after 75s. HTTP shows authenticated activity in the last 5 minutes.'),GRAY,12)
+        hint.setWordWrap(True);lay.addWidget(hint)
+        def refresh_clients():
+            rows=self.api.clients()
+            summary.setText(choose('已接入的 AI 工具','AI tool sessions')+f'   ·   {len(rows)}')
+            listing.setRowCount(len(rows))
+            for n,r in enumerate(rows):
+                for j,k in enumerate(('name','transport','session','when','op','calls')):
+                    listing.setItem(n,j,QTableWidgetItem(str(r[k]) or '—'))
+            if self.api.server:self.show_clients_count()
+            else:self.api_state.setToolTip('')
+        head.addWidget(button('刷新',refresh_clients))
         lay.addWidget(label('MCP   /   将下方条目合并到支持 stdio 的本地 AI 客户端配置中',GRAY))
         text=QPlainTextEdit();text.setReadOnly(True);text.setStyleSheet("font-family:Consolas;font-size:13px;padding:8px;");lay.addWidget(text,1)
         status=label('配置只包含路径和端口。请勿将令牌或记录库发给其他人。',AMBER,12);status.setWordWrap(True)
@@ -551,14 +581,22 @@ class Window(QMainWindow,Studio):
         for item in [cfg,addr,token]:buttons.addWidget(item)
         buttons.addStretch();buttons.addWidget(button('完成',dlg.accept));lay.addWidget(status)
         def update():
+            refresh_clients()
             up=bool(self.api.server);toggle.setText(display('关闭接口' if up else '启动接口'))
             info.setText(display(f'已连接   http://127.0.0.1:{self.api.port}/api/v1/    ·    Bearer 验证' if up else self.api_error or '接口已关闭，桌面采集继续运行。'))
             for btn in (token,addr,cfg): btn.setEnabled(up)
             text.setPlainText(display(mcp_config(self.api.port,self.api.keyfile)))
         toggle.clicked.connect(lambda: (self.switch_api(not self.api.server),update()))
-        update();dlg.exec()
+        timer=QTimer(dlg);timer.timeout.connect(refresh_clients);timer.start(3000)
+        update()
+        try:dlg.exec()
+        finally:timer.stop();dlg.deleteLater()
     def stop(self):
         if not self.stopped:
+            self.closing.hide_icon()
             self.stopped=True;self.atlas.stop();self.relations.stop();self.timer.stop();self.api.stop();self.feed.stop()
     def closeEvent(self,event):
+        if not self.stopped and not QApplication.instance().isSavingSession() and not self.closing.accept_close():
+            event.ignore()
+            return
         self.stop();event.accept()

@@ -55,6 +55,7 @@ def main():
     p.add_argument('--no-api',action='store_true')
     p.add_argument('--lang',choices=('zh','en'))
     p.add_argument('--configure',action='store_true')
+    p.add_argument('--workshop',action='store_true')
     p.add_argument('--install',action='store_true')
     p.add_argument('--mod-dir',type=Path,default=home()/'mod')
     p.add_argument('--targets',default=TARGETS)
@@ -97,12 +98,13 @@ def main():
         if '--logs' in sys.argv: lib.cfg['paths']['logs']=str(a.logs.resolve())
         if '--mod-dir' in sys.argv: lib.cfg['paths']['mods']=str(a.mod_dir.resolve())
         if a.lang:lib.cfg['language']=a.lang
+        if a.configure and (a.install or a.workshop):lib.cfg['workshop']=bool(a.workshop)
         if a.configure or a.lang:lib.store()
         i18n.use(lib.cfg.get('language','zh'))
         lib.apply(a)
         theme(application,lib.cfg.get('light',False))
         probe=a.mod_dir/'apex_telemetry'/'common'/'on_actions'/'apex_telemetry.txt'
-        if probe.exists():restore_probe(a,probe)
+        if probe.exists() and not lib.cfg.get('workshop'):restore_probe(a,probe)
         if a.configure:
             if a.install:install(a.mod_dir,a.targets,a.interval if probe.exists() else 'weekly',a.diplomacy)
             return 0

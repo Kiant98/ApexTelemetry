@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import sys
 
-VERSION='1.4.0'
+VERSION='1.5.1'
 ROOT=Path(sys.executable if getattr(sys,'frozen',False) else __file__).resolve().parent
 PORT=18764
 PREFIX='/api/v1/'

@@ -112,9 +112,10 @@ class Collector:
         self.revision=self.c.execute('SELECT coalesce(max(id),0) FROM records').fetchone()[0]
         self.status='等待读取'
     def close(self): self.c.close()
-    def start(self,reason):
+    def start(self,reason,minimum=1):
         now=datetime.datetime.now().isoformat(timespec='seconds')
-        return self.c.execute('INSERT INTO runs(started,reason) VALUES (?,?)',(now,reason)).lastrowid
+        return self.c.execute('INSERT INTO runs(id,started,reason) SELECT max(?,coalesce(max(id),0)+1),?,? FROM runs',
+                              (minimum,now,reason)).lastrowid
     def state(self):
         row=self.c.execute("SELECT val FROM state WHERE key='offsets'").fetchone()
         return json.loads(row[0]) if row else {'root':str(self.logs.resolve()),'run':0}
