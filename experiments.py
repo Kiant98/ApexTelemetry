@@ -194,7 +194,11 @@ class Experiment(QDialog):
             if mode=='scatter':kind='scatter';title+='    X '+HEAD[field]+'    Y '+HEAD.get(other,'请选择 B')
             for name,n,points in runs:
                 series.append((name+' #'+str(n),[(x,y,d) if mode=='scatter' else (d,x) for d,x,y in points]))
-        self.chart.setdata(series,kind,title)
+        contexts=None
+        if mode not in ('band','n','bar','change') and not p['tag'].startswith('*'):
+            sources={(name,run):db for name,db,ids in self.selection for run in ids}
+            contexts=[(sources[ws,n],n,p['tag']) if (ws,n) in sources else None for ws,n,points in runs]
+        self.chart.setdata(series,kind,title,contexts)
         n=sum(r['n'] for r in stats['groups']);ends={r.get('end') for r in stats['details'] if r['n']}
         note=[f'有效 {n} / {len(runs)} 局']
         if not n:note.append('缺少 A 的记录，请检查来源、日期或国家')

@@ -1,10 +1,33 @@
-# Apex Telemetry v1.5.1
+# Apex Telemetry v1.5.2
 
 ## Closing the window
 
 When closing the window, choose **Exit the app** or **Run in background**. Select **Remember my choice** to skip the prompt. Change this under **File → When closing the window**. Active recording and the local API keep running in the background. Click the tray icon to restore the window. Before upgrading, use **File → Exit**, Ctrl+Q or the tray menu’s **Exit** command.
 
+## Customize tabs
+
+Click **Tabs** on the right of the country detail tabs or choose **View → Customize tabs**. Select at least one tab and click **Apply**. Choose **Show all → Apply** to restore all tabs. The dropdown and View menu follow your selection across restarts, languages and workspaces. Hiding tabs does not affect collection. If you hide Trends and correlations, double-clicking a metric opens its chart in a separate window.
+
+## Select and copy table data
+
+Click a cell or drag to select a rectangle. Hold **Ctrl** to add separate selections or **Shift** to extend the selection. Click a row number to select the entire row.
+
+- **Ctrl+C** copies selected cells. **Ctrl+Alt+C** includes the column headers.
+- Right-click a cell or the **Copy** button to copy the selection, selected rows, selected columns or the entire visible table.
+- Click **Copy** in the top left to copy the visible table with headers. Hidden rows and columns are excluded. Pasting uses display order and leaves unselected intersections blank.
+
+## Construction, production and chart insights
+
+- **Construction** shows civilian factories, military factories and dockyards together. Select one type to focus its chart. The table counts controlled states in the save. Charts show national probe samples, which may cover a different time or scope. Choosing a historical archive limits samples to that date.
+- **Province buildings** includes empty provinces. State factories remain in the state breakdown. Province membership uses the local map, which can differ from a modded map.
+- **Construction queue** shows assignments, progress and estimated time left. **Rates and bonuses** breaks down daily IC by building type and factory. An idle type has no observed rate. Identified technology effects can already be part of the sampled national modifiers.
+- **Production** groups lines by model and category. Select a row and use **History → Load period** for archived daily IC, factory counts and progress. Estimated units per day assume continuous production at the current cost. Efficiency and the national cap are estimates. Military factory efficiency does not apply to dockyards.
+- **Relationships** pairs original values by date. Overlays scale each series to 0–100 for display. Correlations require at least three matched dates and variation in both series. Daily output uses elapsed days and counter differences, skipping resets.
+- **Insights** runs locally. It measures changes, peaks and correlations. Archived daily IC can be broken down by factory count and rate per factory. For an identified country and run, it checks events in the interval and samples up to 14 days before each endpoint. These clues suggest possible causes. An external save preview stays separate from the current run.
+
 ## Installation
+
+In the installed or portable app, choose **File → Create desktop shortcut** to add **Apex Telemetry** to your Windows desktop. If you move the app folder, run the command again and confirm replacement of the old shortcut.
 
 Choose one of the two installation methods below.
 
@@ -18,7 +41,7 @@ Choose one of the two installation methods below.
 
 Visit the [Apex Telemetry open-source project](https://github.com/Kiant98/ApexTelemetry) and follow its instructions to download the installer from [the latest stable release](https://github.com/Kiant98/ApexTelemetry/releases/latest). Select **Observer** during setup, then enable **Apex Telemetry - Observer** in the launcher. **No Workshop subscription is required.**
 
-## Using v1.5.1
+## Using v1.5.2
 
 Start recording before launching the game. Allow at least one game week for data. Regular weekly snapshots were verified without `-debug` on 1.20.2.1. Debug mode provides additional logs.
 
@@ -27,7 +50,7 @@ After recording stops, use File or Delete to remove a run or workspace. Check th
 Add the MCP configuration to each client separately. AI access shows simultaneous sessions, last activity and call counts, refreshed every three seconds or on demand. Heartbeats are sent every 20 seconds. MCP sessions expire after 75 seconds of inactivity. HTTP entries show successful calls within five minutes. Client names are self-reported. The local Observer installation instructions below apply to the standalone distribution.
 
 
-[Full feature guide in Chinese](Apex%20Telemetry%20v1.5.1%20完整功能介绍.md) · [GitHub Releases](https://github.com/Kiant98/ApexTelemetry/releases)
+[Full feature guide in Chinese](Apex%20Telemetry%20v1.5.2%20完整功能介绍.md) · [GitHub Releases](https://github.com/Kiant98/ApexTelemetry/releases)
 
 ## First run
 
@@ -41,7 +64,7 @@ Use Ctrl+F to find a country by name or tag. Select Columns to add and reorder m
 
 - Overview and Trends and correlations use snapshots. Select multiple metrics, choose a date range or drag along the date axis. Inspect daily values, correlations and summary statistics. Use Axes to adjust scale or tick intervals and Copy to copy a chart.
 - Equipment shows the signed stockpile and net balance. Balance equals stockpile plus deployed minus required. Select a specific model in the hierarchy to see archive history.
-- Army, Navy, Air force and Construction show template composition, crew, deployed aircraft, models, production lines and building levels. Manpower separates national totals from archived state estimates. Doctrines and MIO show research progress and industrial organizations.
+- Army, Navy, Air force, Production and Construction show template composition, crew, deployed aircraft, models, production lines and building levels. Manpower separates national totals from archived state estimates. Doctrines and MIO show research progress and industrial organizations.
 - All countries supports Ctrl and Shift selection. Wars groups observations by declaration and national war interval. Compare countries, sides or factions. Ratios are averaged and quantities summed. Casualty changes exclude counter resets.
 - Save analysis opens local saves and archived campaigns. Archive detail is designed for HOI4 1.20 binary saves. Select a date or follow the newest archive. History can take time on first scan.
 - Analysis compares runs and workspaces. Use consistent observation windows and check sample counts before comparing endpoints. Export supports CSV reports.

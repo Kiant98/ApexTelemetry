@@ -1,5 +1,5 @@
 """Native Qt charts shared by country trends and multi-workspace comparisons."""
-from i18n import display
+from i18n import display,choose
 from PySide6.QtWidgets import QWidget,QSizePolicy,QToolTip
 from PySide6.QtGui import QColor,QPen,QPainter,QPainterPath,QFont,QPolygonF
 from PySide6.QtCore import QPointF,Qt,QRectF,Signal
@@ -48,13 +48,29 @@ class Plot(QWidget):
         self.setMinimumHeight(175);self.setMouseTracking(True);self.hot=None;self.hits=[]
         self.axes={};self.kind='line'
         self.buttons=[]
-        for text,slot in [('坐标轴',lambda:axis_options(self)),('复制图',self.copy_chart)]:
-            b=QToolButton(self);b.setText(display(text));b.setFixedSize(46,23);b.clicked.connect(slot);self.buttons.append(b)
+        for text,slot in [(choose('智能分析','Insights'),self.analyze),('坐标轴',lambda:axis_options(self)),('复制图',self.copy_chart)]:
+            b=QToolButton(self);b.setText(display(text));b.setFixedSize(max(46,b.fontMetrics().horizontalAdvance(b.text())+10),23);b.clicked.connect(slot);self.buttons.append(b)
             b.setStyleSheet('QToolButton{border:1px solid #658695;border-radius:4px;font-size:11px;} QToolButton:hover{background:#287763;color:white}')
+        self.toolbar_width=sum(b.width()+4 for b in self.buttons)+4
         self.setdata([])
     def resizeEvent(self,e):
         super().resizeEvent(e)
-        for i,b in enumerate(self.buttons):b.move(self.width()-101+i*50,2)
+        x=self.width()-self.toolbar_width
+        for b in self.buttons:
+            b.move(x,2);x+=b.width()+4
+    def analyze(self):
+        from insights import report
+        from PySide6.QtWidgets import QDialog,QPlainTextEdit,QVBoxLayout,QPushButton
+        d=QDialog(self);d.setWindowTitle(choose('智能分析 · 本地数据','Insights · Local data'));d.resize(790,545)
+        layout=QVBoxLayout(d)
+        text=QPlainTextEdit();text.setReadOnly(True)
+        text.setPlainText(report(self.data,self.kind,self.axes,self.context,self.details))
+        layout.addWidget(text)
+        copy=QPushButton(choose('复制分析','Copy analysis'))
+        copy.clicked.connect(lambda:QApplication.clipboard().setText(text.toPlainText()))
+        layout.addWidget(copy)
+        try:d.exec()
+        finally:d.deleteLater()
     def snapshot(self):
         for b in self.buttons:b.hide()
         try:return self.grab()
@@ -63,10 +79,12 @@ class Plot(QWidget):
     def copy_chart(self):
         QApplication.clipboard().setPixmap(self.snapshot())
         QToolTip.showText(self.mapToGlobal(self.buttons[-1].pos()),display('图表已复制'),self)
-    def setdata(self,series,kind='line',title=''):
+    def setdata(self,series,kind='line',title='',context=None):
+        self.details=None
+        self.context=[] if isinstance(context,list) else context
         if (kind in ('scatter','numeric','bar'))!=(self.kind in ('scatter','numeric','bar')):self.axes={}
         self.kind=kind;self.title=title;self.span=None;self.hot=None;self.data=[];self.hits=[]
-        for name,points in series:
+        for idx,(name,points) in enumerate(series):
             rows=[]
             for j,pt in enumerate(points):
                 t,y,*extra=pt
@@ -79,7 +97,10 @@ class Plot(QWidget):
                     tip=f'{t}   {number(y)}'
                 sd=extra[0] if extra and kind=='band' else 0
                 rows.append((x,y,t,sd,name+'   '+tip))
-            if rows:self.data.append((name,rows))
+            if rows:
+                self.data.append((name,rows))
+                if isinstance(context,list):self.context.append(context[idx] if idx<len(context) else None)
+        self.buttons[0].setEnabled(bool(self.data))
         self.update()
     def mouseMoveEvent(self,e):
         if not self.hits:return
@@ -102,10 +123,10 @@ class Plot(QWidget):
             w=self.width();h=self.height();fm=p.fontMetrics();sx=8;top=19
             opt=self.axes
             title='   ·   '.join(s for s in [self.title,'X '+opt['xlabel'] if 'xlabel' in opt else '', 'Y '+opt['ylabel'] if 'ylabel' in opt else ''] if s)
-            if title or len(self.data)>1:
-                p.drawText(8,top,display(fm.elidedText(display(title),Qt.TextElideMode.ElideRight,w-115)));top+=21
+            if title or len(self.data)>1 or fm.horizontalAdvance(display(self.data[0][0]))+48>w-self.toolbar_width:
+                p.drawText(8,top,display(fm.elidedText(display(title),Qt.TextElideMode.ElideRight,max(0,w-self.toolbar_width-12))));top+=21
             for i,(name,_) in enumerate(self.data):
-                caption=fm.elidedText(display(name),Qt.TextElideMode.ElideRight,min(212,w-152));width=fm.horizontalAdvance(caption)+36
+                caption=fm.elidedText(display(name),Qt.TextElideMode.ElideRight,max(10,min(212,w-90)));width=fm.horizontalAdvance(caption)+36
                 if sx+width>w-40:
                     if top>=60:p.drawText(sx,top,display(f'+{len(self.data)-i}'));break
                     sx=8;top+=20

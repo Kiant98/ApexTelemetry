@@ -3,6 +3,31 @@ from functools import lru_cache
 from pathlib import Path
 import re
 
+# Binary identifiers in the regiment and support slots of HOI4 1.20 templates.
+# Do not remap these tokens in unrelated save blocks.
+UNIT_TOKENS={
+    '$2780':'cavalry','$2781':'infantry','$2782':'artillery',
+    '$2f86':'anti_air','$2f87':'anti_tank','$2f89':'mechanized','$2f8a':'motorized',
+    '$2fa4':'recon','$35ee':'mountaineers','$3772':'marine',
+}
+UNIT_NAMES={
+    'cavalry':('骑兵','Cavalry'),'infantry':('步兵','Infantry'),
+    'artillery':('火炮支援连','Support Artillery'),'anti_air':('防空炮支援连','Support Anti-Air'),
+    'anti_tank':('反坦克炮支援连','Support Anti-Tank'),'mechanized':('机械化步兵','Mechanized Infantry'),
+    'motorized':('摩托化步兵','Motorized Infantry'),'recon':('骑兵侦察分队','Cavalry Recon Detachment'),
+    'mountaineers':('山地步兵','Mountaineers'),'marine':('海军陆战队','Marines'),
+    'bus':('移动总部巴士','Mobile headquarters bus'),
+}
+
+def unit_keys(entries):
+    return (UNIT_TOKENS.get(k,k) for k,_ in entries)
+
+def unit_label(key,names,lang):
+    if key in names:return names[key]
+    if key in UNIT_NAMES:return UNIT_NAMES[key][lang=='en']
+    if str(key).startswith('$'):return 'Unidentified unit' if lang=='en' else '未识别营连'
+    return key
+
 STATS=dict(year='年份',manpower='人力',maximum_speed='最大速度',max_strength='强度',max_organisation='组织度',
     naval_speed='航速',naval_range='航程',reliability='可靠性',build_cost_ic='生产成本',armor_value='装甲',
     air_attack='对空攻击',air_defence='空中防御',air_range='航程',air_agility='机动',air_bombing='轰炸',
@@ -45,16 +70,16 @@ def definitions(game):
 def summary(values):
     return ' · '.join(f'{k} {v:g}' for k,v in values.items())
 
-def design_tables(game,add,tables,models,builds,get,val,loc):
+def design_tables(game,add,tables,models,builds,get,val,loc,unit_name):
     stats=definitions(game)
     seen=set();battalions=[]
     for r in tables['陆军编制'][1]:
         v=builds[r[-1]]
         for slot in (0x2fa3,0x2f9c):
-            for k,_ in get(v,slot):
+            for k in unit_keys(get(v,slot)):
                 if (r[-1],k) in seen:continue
                 seen.add((r[-1],k));s=stats.get(k,{})
-                battalions.append([r[0],loc(k),s.get('人力'),s.get('战斗宽度'),s.get('组织度'),s.get('补给消耗'),summary(s),k])
+                battalions.append([r[0],unit_name(k),s.get('人力'),s.get('战斗宽度'),s.get('组织度'),s.get('补给消耗'),summary(s),k])
     add('营连参数','编制 营连 单位人力 宽度 组织度 补给消耗 基础属性 代码',battalions)
     for name,kind in [('舰船参数','海军'),('飞机参数','空军')]:
         rows=[]

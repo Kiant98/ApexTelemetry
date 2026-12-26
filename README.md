@@ -2,7 +2,7 @@
 
 **钢铁雄心 IV 单机 AI 遥测与分析工具** · Windows x64 · 简体中文 / English · GPL-3.0-only
 
-[下载最新正式版](https://github.com/Kiant98/ApexTelemetry/releases/latest) · [完整功能介绍](Apex%20Telemetry%20v1.5.1%20完整功能介绍.md) · [使用说明](使用说明.md) · [功能与发布说明](功能介绍与发布说明.md) · [本机 AI 接口](AI接口.md) · [English guide](UserGuide.md)
+[下载最新正式版](https://github.com/Kiant98/ApexTelemetry/releases/latest) · [完整功能介绍](Apex%20Telemetry%20v1.5.2%20完整功能介绍.md) · [使用说明](使用说明.md) · [功能与发布说明](功能介绍与发布说明.md) · [本机 AI 接口](AI接口.md) · [English guide](UserGuide.md)
 
 ![这是一个强大的钢铁雄心4模组开发者工具，该工具允许开发者在开启游戏开发者模式下，抓取游戏内的几乎所有数据及变化趋势](intro-zh.svg)
 
@@ -58,7 +58,7 @@ v1.5.0 实机截图已遮挡国家名称和 TAG。多国对比图中，列表、
 
 ## 完整功能介绍
 
-点击下方章节展开 28 项功能和一套 AI 对照测试示例，也可以[连续阅读全文](Apex%20Telemetry%20v1.5.1%20完整功能介绍.md)。
+点击下方章节展开 28 项功能和一套 AI 对照测试示例，也可以[连续阅读全文](Apex%20Telemetry%20v1.5.2%20完整功能介绍.md)。
 
 <details>
 <summary><strong>一、安装与数据采集</strong>　1–4</summary>
@@ -162,7 +162,7 @@ ApexTelemetry/
 - 可添加、删除、拖动排列列表中的指标列，保存常用布局，也可使用默认、工业、兵力等预设。
 - 支持按一级、二级、三级分类展开查找，或通过指标名称、原生变量名和指标代码搜索。
 - 点击列标题排序，双击具体数值查看该项指标的历史趋势。
-- v1.5.1 的统一指标字典包含 **259 项**，其中有 222 个探针字段、17 个存档专用字段、18 个装备净余缺指标和 2 个历史兼容字段。具体型号、编制和地区等明细另表展示。
+- v1.5.2 的统一指标字典包含 **259 项**，其中有 222 个探针字段、17 个存档专用字段、18 个装备净余缺指标和 2 个历史兼容字段。具体型号、编制和地区等明细另表展示。
 
 ### 11、查看单个国家或全部国家
 
@@ -181,7 +181,12 @@ ApexTelemetry/
 - 跟踪钢、铝、钨、铬、橡胶、石油等资源余量以及能源满足率。
 - 记录燃油储量与容量、运输船库存、火车库存与需求、卡车需求及补给中心数量等指标。
 
-### 13、分析生产建设和建筑受损情况
+### 13、对比生产线、建造速度和建筑受损情况
+
+- 在“建造”中分别查看民用工厂、军用工厂和海军船坞的变化，按省份查询建筑，并检查建造队列、日投入与科技加成。
+- 在“生产”中选择产线、型号或类别，通过“逐档变化”对比日产 IC、分配工厂和效率估算。查看“参数关联”了解同日指标的相关性。
+- 图表的“智能分析”在本机计算变化与转折，结合可匹配的事件与国家采样提供线索。同期变化不能证明因果。
+- 在“视图 → 自定义工具卡”中勾选需要的页面，在“文件”菜单中可创建桌面快捷方式。
 
 - 按建筑类型汇总等级，查看基础设施、铁路、空军基地、海军基地、工厂、船坞、防空设施、炼油厂和其他已识别建筑的分布。
 - 区分核心与非核心地区，分别统计建筑等级、完好等级和受损等级。铁路按省份累计等级。
@@ -310,7 +315,7 @@ ApexTelemetry/
 
 ### 27、复制、导出与本机 AI 工具接入
 
-- 支持一键复制图表、复制整张表格或选中行，可将结果粘贴到表格软件、文档和测试报告中。
+- 支持一键复制图表、整表、选区、所选行或所选列。拖选后按 Ctrl+C 复制数据，按 Ctrl+Alt+C 可附带表头。
 - 可按所选国家或全部国家导出快照、外交战略值和事件记录。不同分析页面提供 CSV、JSON、图表或 ZIP 报表等导出方式。
 - 提供 **16 个本机只读 HTTP 与 MCP 接口**，覆盖采集状态、对局、指标、国家、历史趋势、外交战略、事件、增量变化、编制、战争、多指标序列、跨局比较、存档目录及国家存档明细。
 - 默认通过本机回环地址提供服务，可在“AI 接口”中启停并复制配置。接入外部 AI 客户端时，请自行管理数据共享范围，妥善保管访问令牌。
@@ -355,7 +360,7 @@ When closing the window, choose **Exit the app** or **Run in background**. Selec
 
 Apex Telemetry is a Windows tool for Hearts of Iron IV mod developers. Track changes across countries, production, equipment and armed forces using debug logs, Observer snapshots and archived saves. The game engine determines which data is available.
 
-[Download stable for Windows x64](https://github.com/Kiant98/ApexTelemetry/releases/latest) · [Full feature guide in Chinese](Apex%20Telemetry%20v1.5.1%20完整功能介绍.md) · [User guide](UserGuide.md) · [Release notes](ReleaseNotes.md)
+[Download stable for Windows x64](https://github.com/Kiant98/ApexTelemetry/releases/latest) · [Full feature guide in Chinese](Apex%20Telemetry%20v1.5.2%20完整功能介绍.md) · [User guide](UserGuide.md) · [Release notes](ReleaseNotes.md)
 
 Choose **Setup** for installation or **Portable** for a standalone folder. Use `English.cmd` or **Ctrl+Shift+L** to switch languages. Observer is optional for save analysis. For live snapshots, enable it in a single-player playset and restart HOI4. The installer is unsigned. Check the release SHA-256 file before running it.
 

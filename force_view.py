@@ -191,7 +191,7 @@ class Forces(QWidget):
                 val=(r['count'] if r else 0) if key.startswith('c:') else (100*r['fill'] if r and r['fill'] is not None else None)
                 points.append((rec['date'],val))
             series=[('满编率 %' if key.startswith('f:') else '编制师数',points)]
-        self.plot.setdata(series,title=self.curve.currentText())
+        self.plot.setdata(series,title=self.curve.currentText(),context=self.key[:3] if self.key else None)
         self.hint.setText(display('各编制按存档编号区分。快照和存档采样频率不同，单个数据点无法计算变化。'))
     def export(self):
         if self.tabs.currentWidget()==self.equipment and not self.snapshots:

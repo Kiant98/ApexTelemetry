@@ -12,14 +12,15 @@ from save_reader import transaction
 
 IDENTITY={'装备型号':[-1],'飞机型号':[-1],'舰艇型号':[-1],'建筑汇总':[0],
           '建筑分布':[0,1,3],'受损建筑':[0,1,3],'地区人口':[0],'人口汇总':[0],'学说':[0,-1],
-          '军工机构':[-2],'陆军编制':[-1],'兵员来源':[0]}
+          '军工机构':[-2],'陆军编制':[-1],'兵员来源':[0],'省份建筑':[0],
+          '生产线':[-1,5,6],'型号汇总':[-1],'类别汇总':[0],'建造队列':[-1,0,1],'建筑速度':[0]}
 SERIES={'wings':'联队数','planes':'部署飞机','aircraft':'飞机总数','air_fill':'估算满编率%',
         'fleets':'舰队数','tasks':'特遣舰队数','ships':'舰船数','crew':'舰员','navy_fill':'舰员满编率%',
         'divisions':'现役师数'}
 
 def snapshot(path,tag,game,folder):
     st=path.stat()
-    key=hashlib.sha256(repr((str(path),st.st_size,st.st_mtime_ns,game,tag,6,i18n.LANG)).encode()).hexdigest()
+    key=hashlib.sha256(repr((str(path),st.st_size,st.st_mtime_ns,game,tag,9,i18n.LANG)).encode()).hexdigest()
     dest=folder/(key+'.json')
     if dest.is_file():
         try:return json.loads(dest.read_text(encoding='utf8'))
@@ -46,6 +47,9 @@ class Scan(QThread):
                     if r:
                         for col,x in zip(cols,r):
                             if isinstance(x,(int,float)):data[col]=x
+                    if self.key=='建筑汇总':
+                        rate=next((v for v in d['tables']['建筑速度'][1] if v[0]==self.identity[0]),None)
+                        if rate:data.update({'分配民工':rate[2],'日投入IC':rate[3]})
                 self.step.emit(j,(d['date'],data))
             except Exception as e:self.step.emit(j,str(e))
 
@@ -57,12 +61,16 @@ class Timeline(QDialog):
         self.identity=None;options=[]
         if selected and key in IDENTITY:
             self.identity=[selected[i] for i in IDENTITY[key]]
-            options=[c for c,x in zip(panel.data['tables'][key][0],selected) if isinstance(x,(int,float)) and not c.endswith('ID')]
+            cols=panel.grid.cols if key=='建筑汇总' else panel.data['tables'][key][0]
+            options=[c for c,x in zip(cols,selected) if isinstance(x,(int,float)) and not c.endswith('ID') and c not in ('省份','队列顺序','数量原值')]
+            if key=='建筑汇总' and '日投入IC' not in options:options.append('日投入IC')
+            if '日产IC' in options:options.insert(0,'日产IC')
         self.setWindowTitle(display('逐档变化   /   '+self.tag+'   /   '+key))
         desc=' · '.join(str(x) for x in selected[:4]) if self.identity else '三军总览'
         v.addWidget(label(desc[:100],MINT,15,True))
         bar=row(6);v.addLayout(bar)
-        self.indicator=combo([(x,x) for x in dict.fromkeys(options+list(SERIES.values()))]);bar.addWidget(self.indicator)
+        if not hasattr(panel,'building'):options.extend(SERIES.values())
+        self.indicator=combo([(x,x) for x in dict.fromkeys(options)]);bar.addWidget(self.indicator)
         self.start=QLineEdit();self.end=QLineEdit()
         for w,s in [(self.start,'开始 年.月.日'),(self.end,'结束 年.月.日')]:
             w.setPlaceholderText(display(s));w.setClearButtonEnabled(True);bar.addWidget(w,1);w.returnPressed.connect(self.scan)
@@ -101,7 +109,9 @@ class Timeline(QDialog):
         try:a,b=date_key(self.start.text()),date_key(self.end.text())
         except ValueError:return
         points=[(d,x[k]) for d,x in self.values if x.get(k)!=None and (not a or d[:10]>=a) and (not b or d[:10]<=b)]
-        self.plot.setdata([(k,points)])
+        self.plot.setdata([(k,points)],context=(self.atlas.w.opts.db,self.atlas.w.world['run'],self.tag))
+        if self.key in ('生产线','型号汇总','类别汇总','建造队列','建筑汇总','省份建筑','建筑分布','受损建筑'):
+            self.plot.details=dict(self.values)
         fill(self.table,['日期',k,'较前次有效值变化'],[[d,x,x-points[i-1][1] if i else None] for i,(d,x) in enumerate(points)])
         ys=[v for _,v in points]
         self.stats.setText(display(f'{len(ys)} 个有效值    区间变化 {number(ys[-1]-ys[0])}    均值 {number(statistics.fmean(ys))}    最低 {number(min(ys))}    最高 {number(max(ys))}' if ys else '没有有效值'))

@@ -1,38 +1,90 @@
 """Copyable grids and chart controls."""
-from i18n import display
-import csv,io,math
+from i18n import display,choose
+import csv,io,math,re
 from PySide6.QtCore import Qt,QTimer
 from PySide6.QtWidgets import (QToolButton,QApplication,QTableWidget,QDialog,QDialogButtonBox,QFormLayout,QLineEdit,QLabel,
-                               QMessageBox,QTreeWidget,QTreeWidgetItem,QVBoxLayout,QHBoxLayout,QPushButton)
+                               QMessageBox,QTreeWidget,QTreeWidgetItem,QVBoxLayout,QHBoxLayout,QPushButton,QMenu)
 from PySide6.QtGui import QKeySequence
 from probe import CATEGORIES,FIELDS
 
 class Grid(QTableWidget):
     def __init__(self,n,m):
         super().__init__(n,m)
-        self.corner=QToolButton(self);self.corner.setText(display('复制'));self.corner.setToolTip(display('复制整表（含表头）。Ctrl+C 仅复制选中行'))
+        self.setSelectionBehavior(self.SelectionBehavior.SelectItems)
+        self.setSelectionMode(self.SelectionMode.ExtendedSelection)
+        self.corner=QToolButton(self);self.corner.setText(display('复制'))
+        self.corner.setToolTip(choose('单击复制整表（含表头）。拖选后按 Ctrl+C 复制选区，右键可选行、列或带表头复制。',
+                                     'Click to copy the table with headers. Drag and press Ctrl+C to copy cells. Right-click for rows, columns or headers.'))
         self.corner.setStyleSheet('QToolButton {font-size:11px;background:#20655e;color:white;border:0;padding:0;} QToolButton:hover{background:#357969;color:white}')
         self.corner.clicked.connect(lambda:self.copy_data(False));self.verticalHeader().setFixedWidth(39)
+        self.corner.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.corner.customContextMenuRequested.connect(lambda pos:self.copy_menu(self.corner.mapToGlobal(pos)))
         self.verticalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignCenter)
     def resizeEvent(self,e):
         super().resizeEvent(e)
         if hasattr(self,'corner'):
             self.corner.setGeometry(1,1,self.verticalHeader().width(),self.horizontalHeader().height())
             self.corner.raise_()
-    def copy_data(self,selection=False):
+    def selected_row_ids(self):
+        return sorted({i for part in self.selectedRanges() for i in range(part.topRow(),part.bottomRow()+1)
+                       if not self.isRowHidden(i)})
+
+    def contextMenuEvent(self,event):
+        self.copy_menu(event.globalPos())
+        event.accept()
+
+    def copy_menu(self,pos):
+        menu=QMenu(self)
+        selected=self.selectionModel().hasSelection()
+        for title,mode,headers in [
+                (choose('复制选区','Copy selection')+'\tCtrl+C','cells',False),
+                (choose('复制选区（含表头）','Copy selection with headers')+'\tCtrl+Alt+C','cells',True),
+                (choose('复制所选行（含表头）','Copy selected rows with headers'),'rows',True),
+                (choose('复制所选列（含表头）','Copy selected columns with headers'),'columns',True),
+                (choose('复制整表（含表头）','Copy table with headers'),'all',True)]:
+            if mode=='all':menu.addSeparator()
+            action=menu.addAction(title)
+            action.setEnabled(mode=='all' or selected)
+            action.triggered.connect(lambda checked=False,m=mode,h=headers:self.copy_data(m!='all',m,h))
+        try:menu.exec(pos)
+        finally:menu.deleteLater()
+
+    def copy_data(self,selection=False,mode='cells',headers=False):
         from app import safe
-        rows=sorted(i.row() for i in self.selectionModel().selectedRows()) if selection else []
-        if not rows:rows=range(self.rowCount())
-        cols=[i for i in range(self.columnCount()) if not self.isColumnHidden(i)]
+        rows=range(self.rowCount())
+        cols=[self.horizontalHeader().logicalIndex(i) for i in range(self.columnCount())]
+        cols=[i for i in cols if not self.isColumnHidden(i)]
+        parts=self.selectedRanges() if selection else []
+        if selection:
+            if not parts:return
+            if mode!='columns':rows=self.selected_row_ids()
+            if mode!='rows':
+                chosen={i for p in parts for i in range(p.leftColumn(),p.rightColumn()+1)}
+                cols=[i for i in cols if i in chosen]
+            if not rows or not cols:return
         buf=io.StringIO();w=csv.writer(buf,delimiter='\t',lineterminator='\n')
-        w.writerow([self.horizontalHeaderItem(i).text() if self.horizontalHeaderItem(i) else '' for i in cols])
+        if not selection or headers:
+            w.writerow([safe(self.horizontalHeaderItem(i).text()) if self.horizontalHeaderItem(i) else '' for i in cols])
+        sparse=selection and mode=='cells' and len(parts)>1
+        def value(r,i):
+            if sparse and not self.selectionModel().isSelected(self.model().index(r,i)):return ''
+            item=self.item(r,i)
+            text=item.text() if item else ''
+            # Keep signed numbers usable in spreadsheets while escaping formulas.
+            if re.fullmatch(r'[+-](?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?%?',text):return text
+            return safe(text)
         for r in rows:
-            if not self.isRowHidden(r):w.writerow([safe(self.item(r,i).text()) if self.item(r,i) else '' for i in cols])
-        QApplication.clipboard().setText(display(buf.getvalue()));self.corner.setText(display('已复制'))
+            if not self.isRowHidden(r):w.writerow([value(r,i) for i in cols])
+        text=buf.getvalue().removesuffix('\n')
+        if selection and mode=='cells' and not headers and len(rows)==len(cols)==1:
+            text=value(rows[0],cols[0])
+        QApplication.clipboard().setText(text);self.corner.setText(display('已复制'))
         QTimer.singleShot(1200,self,self.reset_caption)
     def reset_caption(self):self.corner.setText(display('复制'))
     def keyPressEvent(self,e):
-        if e.matches(QKeySequence.StandardKey.Copy):self.copy_data(True)
+        if e.key()==Qt.Key.Key_C and e.modifiers()==(Qt.KeyboardModifier.ControlModifier|Qt.KeyboardModifier.AltModifier):
+            self.copy_data(True,headers=True)
+        elif e.matches(QKeySequence.StandardKey.Copy):self.copy_data(True)
         else:super().keyPressEvent(e)
 
 def axis_options(plot):

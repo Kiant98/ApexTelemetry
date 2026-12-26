@@ -90,7 +90,22 @@ def query(c,op,args,state):
             from dossier import extract
             src=root/f'第 {run:02} 局'/'自动存档'/item[1]
             if not src.is_file():raise LookupError('Missing archive')
-            return dict(result,save_id=item[0],**extract(src,tag,state.get('_game','')))
+            detail=extract(src,tag,state.get('_game',''))
+            # Keep the six legacy v1 columns in place for existing MCP / HTTP readers.
+            cols,rows=detail['tables']['生产线']
+            front=['型号','分配工厂','机构','装备代码','型号ID']
+            order=[cols.index(k) for k in front]+[i for i,k in enumerate(cols) if k not in front]
+            headers=[cols[i] for i in order]
+            headers.insert(2,'进度原值')
+            output=[]
+            for row in rows:
+                values=[row[i] for i in order]
+                speed=row[cols.index('日产IC')]
+                values.insert(2,round(speed/10,6) if speed is not None else None)
+                output.append(values)
+            detail['tables']['生产线']=[headers,output]
+            detail['tables']['建筑汇总'][0][1]='等级合计'
+            return dict(result,save_id=item[0],**detail)
         report=root/f'第 {run:02} 局'/'存档报告'/(Path(item[1]).stem+'.json')
         try:d=json.loads(report.read_text(encoding='utf8'))
         except (OSError,ValueError):raise LookupError('Report unavailable or pending')

@@ -1,11 +1,44 @@
 """Desktop commands and in-process language switching."""
-import os,sys,time,ctypes
-from PySide6.QtCore import Qt,QTimer
+import os,sys,time,ctypes,tempfile
+from pathlib import Path
+from PySide6.QtCore import Qt,QTimer,QFile,QStandardPaths
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (QApplication,QDialog,QVBoxLayout,QMessageBox,QTextBrowser,
     QTableWidget,QLineEdit,QDialogButtonBox)
 from i18n import choose,display,use
 from contract import ROOT,VERSION
+
+def create_desktop_shortcut(w):
+    title=choose('创建桌面快捷方式','Create desktop shortcut')
+    exe=Path(sys.executable) if getattr(sys,'frozen',False) else ROOT/'ApexTelemetry.exe'
+    desktop=QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DesktopLocation)
+    if os.name!='nt' or not desktop or not Path(desktop).is_dir():
+        QMessageBox.warning(w,title,choose('无法访问 Windows 桌面目录。','Cannot access the Windows desktop folder.'))
+        return
+    if not exe.is_file():
+        QMessageBox.warning(w,title,choose('找不到桌面程序，请检查安装目录。','Desktop executable not found. Check the installation folder.')+'\n'+str(exe))
+        return
+    dest=Path(desktop)/'Apex Telemetry.lnk'
+    replace=os.path.lexists(dest)
+    if replace:
+        answer=QMessageBox.question(w,title,choose(
+            '桌面上已有同名快捷方式。是否将它替换为指向当前程序的快捷方式？',
+            'A shortcut with this name already exists. Replace it with a shortcut to this application?')+'\n'+str(exe),
+            QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,QMessageBox.StandardButton.No)
+        if answer!=QMessageBox.StandardButton.Yes:return
+    try:
+        # Create a fresh shell link without inheriting arguments from an old shortcut.
+        with tempfile.TemporaryDirectory(dir=desktop,prefix='.apex-') as tmp:
+            staged=Path(tmp)/dest.name
+            target=QFile(str(exe))
+            if not target.link(str(staged)):raise OSError(target.errorString())
+            if replace:staged.replace(dest)
+            else:staged.rename(dest)
+    except OSError as err:
+        QMessageBox.warning(w,title,choose('无法创建快捷方式，请检查桌面目录的写入权限。',
+                                         'Could not create shortcut. Check desktop folder permissions.')+'\n'+str(err))
+        return
+    QMessageBox.information(w,title,choose('桌面快捷方式已创建。','Desktop shortcut created.')+'\n'+str(dest))
 
 def switch_language(w):
     from desktop import Window
@@ -81,6 +114,7 @@ def build(w,export_menu):
     share=f.addMenu(display('导出 CSV'));share.addActions(export_menu.actions())
     from close_behavior import CloseBehavior
     f.addSeparator()
+    action(f,'创建桌面快捷方式',lambda:create_desktop_shortcut(w))
     w.closing=CloseBehavior(w,f)
     action(f,'退出',w.closing.exit_app,'Ctrl+Q')
     f.aboutToShow.connect(lambda:create.setEnabled(w.create_btn.isEnabled()))
@@ -101,8 +135,10 @@ def build(w,export_menu):
     action(view,'刷新',w.reload,'F5');action(view,'切换主题',w.toggle_theme,'Ctrl+Shift+T')
     action(view,'English / 简体中文',lambda:switch_language(w),'Ctrl+Shift+L')
     view.addSeparator();action(view,'统计分析',w.compare_btn.click);action(view,'战争记录',w.wars.click)
+    action(view,choose('自定义工具卡','Customize tabs'),w.tabs.customize)
     view.addSeparator()
-    for i in range(w.tabs.count()):action(view,w.tabs.tabText(i),lambda j=i:w.tabs.setCurrentIndex(j))
+    tab_actions=[action(view,w.tabs.tabText(i),lambda j=i:w.tabs.setCurrentIndex(j)) for i in range(w.tabs.count())]
+    w.tabs.bind(w.nav,tab_actions)
     helpmenu=menu('帮助')
     action(helpmenu,'使用说明',lambda:doc(w,choose('使用说明.md','UserGuide.md')),'F1')
     action(helpmenu,'功能介绍与发布说明',lambda:doc(w,choose('功能介绍与发布说明.md','ReleaseNotes.md')))

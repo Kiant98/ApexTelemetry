@@ -31,7 +31,7 @@ def theme(app,light=False):
     app.setStyle('Fusion')
     app.setFont(QFont('Microsoft YaHei UI',10))
     pal=app.palette()
-    for key,value in {'Window':'#10171d','Base':'#121b22','WindowText':WHITE,'Text':WHITE,'Button':'#1c2932',
+    for key,value in {'Window':'#10171d','Base':'#121b22','WindowText':WHITE,'Text':WHITE,'Button':'#1c2933',
                       'ButtonText':WHITE,'Highlight':'#205049','HighlightedText':WHITE,'PlaceholderText':'#8197a7'}.items():
         pal.setColor(getattr(QPalette.ColorRole,key),QColor(color(value)))
     app.setPalette(pal)
@@ -62,6 +62,11 @@ def theme(app,light=False):
     QTabBar::tab{padding:9px 9px;color:#9fb1bd;border-bottom:2px solid transparent}
     QTabBar::tab:selected{color:#68e3c5;border-color:#68e3c5}
     QTabBar::tab:hover{color:white}
+    QTabBar::scroller{width:44px}
+    QTabBar QToolButton{background:#1c2933;color:#e4edf3;border:1px solid #344652;border-radius:4px}
+    QTabBar QToolButton:hover:enabled{background:#1d303b;color:#62e3c1;border-color:#62e3c1}
+    QTabBar QToolButton:pressed:enabled{background:#205049;color:#e6fff7;border-color:#62e3c1}
+    QTabBar QToolButton:disabled{background:#131d24;color:#8197a7;border-color:#26343f}
     QScrollArea{border:0;background:transparent}
     QScrollBar{background:#131d24;border:none;width:9px;height:9px}
     QScrollBar::handle{background:#354c5b;border-radius:4px;min-height:20px;min-width:20px}
@@ -108,8 +113,7 @@ def table(labels):
     from widgets import Grid
     w=Grid(0,len(labels))
     w.setHorizontalHeaderLabels(display(labels));w.verticalHeader().setDefaultSectionSize(36)
-    w.setShowGrid(False);w.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-    w.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection);w.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+    w.setShowGrid(False);w.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
     w.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
     w.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
     return w
@@ -208,11 +212,12 @@ class Window(QMainWindow,Studio):
         titles=row();self.title=label('等待采样',WHITE,18,True);self.title.setWordWrap(True);self.title.setMinimumWidth(100);self.source=label('',AMBER,12,True)
         titles.addWidget(self.title,1);titles.addWidget(self.source);rs.addLayout(titles)
         self.meta=label('',GRAY,12);self.meta.setWordWrap(True);rs.addWidget(self.meta)
-        self.tabs=QTabWidget();rs.addWidget(self.tabs,1)
+        from tool_tabs import ToolTabs
+        self.tabs=ToolTabs(self);rs.addWidget(self.tabs,1)
         outer=QScrollArea();outer.setWidgetResizable(True)
         overview=QWidget();overview.setStyleSheet("QWidget#overview{background:"+color('#151e26')+"}");overview.setObjectName('overview')
         outer.setWidget(overview);ol=QVBoxLayout(overview);ol.setContentsMargins(0,12,4,2);ol.setSpacing(11)
-        self.tabs.addTab(outer,display('概览'))
+        self.tabs.add_card('overview',outer,'概览')
         grid=QGridLayout();ol.addLayout(grid);self.cards={}
         for i,k in enumerate(('DIV','WANT','ALL_PLANES','FUEL','INF','CONVOY')):
             f,layout=box(10,'tile',4)
@@ -228,7 +233,7 @@ class Window(QMainWindow,Studio):
         t.addWidget(self.field);self.chart=Plot();ol.addWidget(self.chart,1)
         self.foot=label('',GRAY,12);self.foot.setWordWrap(True);ol.addWidget(self.foot)
         self.flags=label('',AMBER,12);self.flags.setWordWrap(True);ol.addWidget(self.flags)
-        self.relations=Relations(self);self.tabs.addTab(self.relations,display('趋势与关联'))
+        self.relations=Relations(self);self.tabs.add_card('trends',self.relations,'趋势与关联')
         self.tabs.currentChanged.connect(self.relations.refresh)
         from atlas import Atlas,wrap
         from contrast import World
@@ -245,22 +250,23 @@ class Window(QMainWindow,Studio):
         gl.addWidget(label('净余缺 = 库存 + 现役 − 应配。负数表示缺口，库存保留探针原值。',GRAY,12))
         for hint in gear_tab.findChildren(QLabel):hint.setWordWrap(True)
         self.equip_pages=wrap(gear_tab,self.atlas.page('装备型号'),'分类库存','型号与等级')
-        self.tabs.addTab(self.equip_pages,display('装备'))
+        self.tabs.add_card('equipment',self.equip_pages,'装备')
         from force_view import Forces
-        self.forces=Forces(self);self.tabs.addTab(self.forces,display('陆军建设'))
-        self.tabs.addTab(self.atlas.page('特遣舰队','舰船','舰艇型号','舰船参数'),display('海军建设'))
-        self.tabs.addTab(self.atlas.page('空军编队','飞机型号','飞机参数'),display('空军建设'))
-        self.tabs.addTab(self.atlas.page('建筑汇总','建筑分布','受损建筑','生产线'),display('生产建设'))
+        self.forces=Forces(self);self.tabs.add_card('army',self.forces,'陆军建设')
+        self.tabs.add_card('navy',self.atlas.page('特遣舰队','舰船','舰艇型号','舰船参数'),'海军建设')
+        self.tabs.add_card('air',self.atlas.page('空军编队','飞机型号','飞机参数'),'空军建设')
+        self.tabs.add_card('production',self.atlas.page('生产线','型号汇总','类别汇总','参数关联','科技加成'),'生产')
+        self.tabs.add_card('construction',self.atlas.page('建筑汇总','建筑分布','受损建筑','省份建筑','建造队列','建造加成'),'建造')
         mp=QWidget();mpbox=QVBoxLayout(mp);self.people=table(['人力指标','最新数值']);mpbox.addWidget(self.people)
         self.mpkeys=['MP','MP_AV','MP_MAX','DEPLOY','LAND','AIR','NAVY','QUEUE','GARRISON','FOREIGN_MP','LOSS']
         self.people.cellDoubleClicked.connect(lambda i,j:self.open_metric(self.mpkeys[i]))
         mpbox.addWidget(button('人力变化与战损比 · 选择对比国家',self.manpower))
         self.people_pages=wrap(mp,self.atlas.page('人口汇总','地区人口','兵员来源'),'人力与战损','来源与占领区')
-        self.tabs.addTab(self.people_pages,display('人力'))
-        self.tabs.addTab(self.atlas.page('学说'),display('学说研究'))
-        self.tabs.addTab(self.atlas.page('军工机构','机构与型号','生产线'),display('军工机构'))
+        self.tabs.add_card('manpower',self.people_pages,'人力')
+        self.tabs.add_card('doctrines',self.atlas.page('学说'),'学说研究')
+        self.tabs.add_card('mio',self.atlas.page('军工机构','机构与型号','生产线'),'军工机构')
         self.tabs.currentChanged.connect(self.forces.refresh)
-        ai=QWidget();self.tabs.addTab(ai,display('AI 倾向'));al=QVBoxLayout(ai);al.setContentsMargins(0,14,0,0)
+        ai=QWidget();self.tabs.add_card('ai',ai,'AI 倾向');al=QVBoxLayout(ai);al.setContentsMargins(0,14,0,0)
         self.intent=label('',MINT,14,True);self.intent.setWordWrap(True);al.addWidget(self.intent)
         self.explain=label('目标差额是扩军需求的推算。下表为各目标最后采样的原生战略值，不能当作行动概率。',GRAY,12)
         self.explain.setWordWrap(True);al.addWidget(self.explain)
@@ -272,7 +278,7 @@ class Window(QMainWindow,Studio):
         met=QWidget();ml=QVBoxLayout(met);ml.setContentsMargins(0,9,0,0)
         self.find_metric=QLineEdit();self.find_metric.setPlaceholderText(display('搜索分类、指标、变量名或代码，双击数值查看趋势'));self.find_metric.setClearButtonEnabled(True)
         ml.addWidget(self.find_metric)
-        self.metrics=table(['类别','指标','指标代码','数值']);self.tabs.addTab(met,display('全部指标'));ml.addWidget(self.metrics)
+        self.metrics=table(['类别','指标','指标代码','数值']);self.tabs.add_card('metrics',met,'全部指标');ml.addWidget(self.metrics)
         self.find_metric.textChanged.connect(self.filter_metrics)
         self.metrics.cellDoubleClicked.connect(lambda i,j:self.open_metric(self.metrics.item(i,2).text()))
         self.metrics.horizontalHeader().setSectionResizeMode(1,QHeaderView.ResizeMode.ResizeToContents)
@@ -288,15 +294,11 @@ class Window(QMainWindow,Studio):
         self.event_pages=wrap(events_page,self.atlas.page('全局一次性事件'),'本国日志','全局事件存档')
         self.event_pages.insertTab(1,self.choices,display('触发与选择'))
         self.event_pages.currentChanged.connect(self.read_choices)
-        self.tabs.addTab(self.event_pages,display('事件流'))
-        self.all_page=World(self);self.tabs.insertTab(1,self.all_page,display('全部国家'))
-        for i in range(self.tabs.count()):self.nav.addItem(display(self.tabs.tabText(i)),i)
-        self.nav.currentIndexChanged.connect(self.tabs.setCurrentIndex)
-        self.tabs.currentChanged.connect(self.nav.setCurrentIndex)
+        self.tabs.add_card('events',self.event_pages,'事件流')
+        self.all_page=World(self);self.tabs.add_card('world',self.all_page,'全部国家',1)
         self.tabs.currentChanged.connect(self.all_page.refresh)
         self.tabs.currentChanged.connect(self.scope_title)
         for tab in [self.tabs,self.equip_pages,self.people_pages,self.event_pages,self.forces.tabs]:tab.currentChanged.connect(self.atlas.refresh)
-        self.tabs.setUsesScrollButtons(True)
         for i,w in enumerate([138,83]):
             self.events.horizontalHeader().setSectionResizeMode(i,QHeaderView.ResizeMode.Fixed);self.events.setColumnWidth(i,w)
         bottom=row();main.addLayout(bottom)
@@ -344,6 +346,7 @@ class Window(QMainWindow,Studio):
 
     def scope_title(self,*_):
         if self.tabs.currentWidget()==self.all_page:
+            self.tabs.show()
             self.title.setText(display('全部国家'));self.source.setText(display(str(len(self.world['rows']))+' 个 TAG'))
             self.meta.setText(display('各国最新快照 · 各列支持排序，点击“对比所选国家”查看时段变化'))
         elif self.title.text()==display('全部国家'):self.show_detail()
@@ -448,7 +451,7 @@ class Window(QMainWindow,Studio):
             w.parentWidget().layout().itemAt(0).widget().setText(display(FIELDS[field_key][1].rstrip('%')))
             w.setText(display(fmt(field_key,s.get(field_key))))
         pts=[(d,v) for d,v in data['history'] if v!=None]
-        self.chart.setdata([(FIELDS[field][1],pts)])
+        self.chart.setdata([(FIELDS[field][1],pts)],context=(self.opts.db,self.world['run'],self.tag))
         self.samples.setText(display(f'{len(pts)} 个有效样本'))
         build=r.get('build')
         self.foot.setText(display('最近建设    '+(event_text(build)+'   '+day(build['time']) if build else '—')))

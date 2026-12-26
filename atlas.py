@@ -30,12 +30,13 @@ def fill(g,cols,rows):
     g.setHorizontalHeaderLabels(display(cols));g.setRowCount(len(rows))
     for i,r in enumerate(rows):
         for j,x in enumerate(r):
-            item=Sortable(display(number(x)));item.setToolTip(display(item.text()))
+            text=str(x) if x is not None and (cols[j].endswith('ID') or cols[j]=='省份') else number(x)
+            item=Sortable(display(text));item.setToolTip(display(item.text()))
             item.setData(ROLE,(float(x) if isinstance(x,(int,float)) else str(x)) if x!=None else None)
             item.setData(ROLE+1,i);g.setItem(i,j,item)
     if changed:
         for j,col in enumerate(cols):
-            size=max([len(str(col))*14+32]+[len(number(r[j]))*11+22 for r in rows[:60]])
+            size=max([g.fontMetrics().horizontalAdvance(display(col))+36]+[g.fontMetrics().horizontalAdvance(display(number(r[j])))+24 for r in rows[:60]])
             g.setColumnWidth(j,max(86,min(270,size)))
         sort=-1
     g.setSortingEnabled(True);g.sortItems(sort,order);g.setUpdatesEnabled(True)
@@ -64,7 +65,11 @@ class Atlas:
         self.source.currentIndexChanged.connect(self.refresh)
         self.last=None;self.loaded=None
     def page(self,*keys):
-        panel=Panel(self,keys);self.pages.append(panel);return panel
+        cls=Panel
+        if keys[0] in ('生产线','建筑汇总'):
+            from industry_view import IndustryPanel
+            cls=IndustryPanel
+        panel=cls(self,keys);self.pages.append(panel);return panel
     def active(self):
         p=self.w.tabs.currentWidget()
         if p==self.w.forces:p=p.tabs
@@ -75,7 +80,9 @@ class Atlas:
         self.source.setVisible(bool(p))
         if not p:return
         run=w.world.get('run')
-        if not run or not w.tag:return
+        if not run or not w.tag:
+            p.clear('暂无国家记录')
+            return
         token=(str(w.opts.db),run,w.feed.rev)
         if self.last!=token:
             same=self.last and self.last[:2]==token[:2]
@@ -95,7 +102,9 @@ class Atlas:
             self.pending=None;p.clear('暂无对应归档。选择本地存档，或等待下一次自动存档。');return
         key=(path,w.tag,w.lib.cfg.get('paths',{}).get('game',''),Path(path).stat().st_mtime_ns,i18n.LANG)
         self.pending=key
-        if p.shown==key:return
+        if p.shown==key:
+            if hasattr(p,'refresh_samples'):p.refresh_samples()
+            return
         if self.loaded and self.loaded[0]==key:p.present(*self.loaded);return
         p.clear('正在读取 '+w.tag+' 的存档明细…')
         if self.worker:return

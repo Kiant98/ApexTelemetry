@@ -1,4 +1,12 @@
-# Apex Telemetry v1.5.1
+# Apex Telemetry v1.5.2
+
+## What's new in v1.5.2
+
+- **Construction** tracks civilian factories, military factories and dockyards separately. Inspect province buildings, queues, daily construction IC and bonuses.
+- **Production** groups lines by model and category. Select a row and open History to compare factory assignments, daily IC and efficiency across saves. Relationships compares output with resources and modifiers.
+- **Insights** runs locally and reports changes, reversals, correlations and nearby events. Efficiency and some rates are estimates. Correlation does not establish cause.
+- **Tables** support rectangular and separate selections. Ctrl+C copies selected cells. Ctrl+Alt+C includes headers. Right-click to copy rows, columns or the entire table.
+- **Desktop** adds customizable tabs and File → Create desktop shortcut. Updated tab arrow colors and restored missing battalion and support company names and unit statistics.
 
 ## Closing the window
 
@@ -18,7 +26,7 @@ Choose one of the two installation methods below.
 
 Visit the [Apex Telemetry open-source project](https://github.com/Kiant98/ApexTelemetry) and follow its instructions to download the installer from [the latest stable release](https://github.com/Kiant98/ApexTelemetry/releases/latest). Select **Observer** during setup, then enable **Apex Telemetry - Observer** in the launcher. **No Workshop subscription is required.**
 
-## Using v1.5.1
+## Using v1.5.2
 
 Start recording before launching the game. Allow at least one game week for data. Regular weekly snapshots were verified without `-debug` on 1.20.2.1. Debug mode provides additional logs.
 
@@ -31,7 +39,7 @@ Add the MCP configuration to each client separately. AI access shows simultaneou
 
 A local desktop application for single-player observers and mod developers. Archive playthroughs, compare countries and factions, and investigate shifts in industry, equipment, manpower and deployed forces. Each workspace holds up to 20 runs.
 
-[Full feature guide in Chinese](Apex%20Telemetry%20v1.5.1%20完整功能介绍.md) · [GitHub Releases](https://github.com/Kiant98/ApexTelemetry/releases)
+[Full feature guide in Chinese](Apex%20Telemetry%20v1.5.2%20完整功能介绍.md) · [GitHub Releases](https://github.com/Kiant98/ApexTelemetry/releases)
 
 ## Changes
 

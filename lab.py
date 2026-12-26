@@ -69,6 +69,9 @@ class Lab(QWidget):
     def set_metric(self,k,other=''):
         self.keys=[k]+([other] if other else [])
         self.reset_axes();self.x.setCurrentIndex(0);self.mode.setCurrentIndex(0 if other else 1)
+        if not self.win.tabs.isTabVisible(self.win.tabs.indexOf(self)):
+            self.expand()
+            return
         self.win.tabs.setCurrentWidget(self);self.refresh()
     def live(self):
         w=self.win
@@ -131,7 +134,10 @@ class Lab(QWidget):
             series.append((HEAD[k],pts))
         if bars:series=[(self.mode.currentText(),values)]
         style='bar' if bars else 'scatter' if kind=='scatter' else 'numeric' if horizontal else 'line' if kind=='scale' else kind
-        self.chart.setdata(series,style,('X  '+HEAD[horizontal]) if horizontal else '')
+        params=self.params or self.live()
+        groups=params['groups']
+        ctx=(groups[0][1],groups[0][2][0],params['tag']) if len(groups)==1 and len(groups[0][2])==1 else None
+        self.chart.setdata(series,style,('X  '+HEAD[horizontal]) if horizontal else '',ctx)
         info=[f'{len(self.data)} 天']
         if absent:info.append(f'{absent} 项缺测')
         if kind=='scale':info.append('各列缩放至 0–100，常量置于 50')

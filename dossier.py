@@ -62,8 +62,8 @@ def resources(game,lang):
 
 def category(token):
     if any(x in token for x in ('plane','airframe','fighter','bomber','cas_equipment','interceptor','naval_patrol')):return '空军'
-    if any(x in token for x in ('ship_','submarine','cruiser','destroyer','carrier','battleship','convoy')):return '海军'
     if 'tank' in token or 'armored' in token:return '装甲'
+    if any(x in token for x in ('ship_','submarine','cruiser','destroyer','carrier','battleship','convoy')):return '海军'
     if 'artillery' in token or 'anti_' in token:return '火炮'
     if 'train' in token or 'motorized' in token:return '运输'
     return '陆军及其他'
@@ -96,7 +96,7 @@ def extract(path,tag,game='',lang='zh'):
     doctrines,_=root(0x35f9,end)
     tables={}
     def add(key,cols,rows):
-        tables[key]=[cols.split(),list(rows)]
+        tables[key]=[cols.split() if isinstance(cols,str) else cols,list(rows)]
     models={ref(v):(k,v) for k,v in equipment if k and isinstance(v,list)}
     industry=get(t,0x2fb4)
     stock=quantities(get(industry,0x2f5a))
@@ -124,8 +124,10 @@ def extract(path,tag,game='',lang='zh'):
             if k==0x36fb:
                 for a in groups:sources[val(a,0x2a02) or '未知']+=val(a,0x308) or 0
         divisions.append([val(builds.get(i),27),display(v,0x3904),*mp,pct(*mp),val(v,0x286d),val(v,0x2e9a),equipment_list(q),i])
+    from design_data import unit_keys,unit_label
+    def unit_name(k):return unit_label(k,names,lang)
     def battalions(v,k):
-        return ' · '.join(f'{loc(a)} × {n}' for a,n in Counter(a for a,_ in get(v,k)).items())
+        return ' · '.join(f'{unit_name(a)} × {n}' for a,n in Counter(unit_keys(get(v,k))).items())
     add('陆军编制','编制 现役师 作战营数 支援数 作战营构成 支援连构成 编制ID',
         ([val(v,27),counts[i],len(get(v,0x2fa3)),len(get(v,0x2f9c)),battalions(v,0x2fa3),battalions(v,0x2f9c),i] for i,v in builds.items() if counts[i] or val(v,0x289a)==tag))
     add('陆军明细','编制 师名或序号 实员 应有 满编率% 省份 经验原值 装备明细 编制ID',divisions)
@@ -161,15 +163,9 @@ def extract(path,tag,game='',lang='zh'):
                 need=10 if small and n<=10 else 100
                 wings.append([val(v,27) or ref(v),n,need,pct(n,need),val(v,0x283c),val(v,0x2e9a),equipment_list(q),ref(group_),val(v,0x2a02)])
     add('空军编队','联队 已部署 估算编制 估算满编率% 人力 经验原值 型号明细 编队组ID 所属国',wings)
-    lines=[];orgs=Counter()
-    for k in (0x2fb0,0x2fb1):
-        for v in many(industry,k):
-            i=val(v,0x3643,11)
-            if i is None:continue
-            o=val(v,0x4ad8,11)
-            if o:orgs[o]+=1
-            lines.append([model(i),val(v,0x35ce),val(v,0x6e),mios.get(o),models.get(i,('',[]))[0],i])
-    add('生产线','型号 分配工厂 进度原值 机构 装备代码 型号ID',lines)
+    from industry_data import production,queue_and_bonus
+    orgs=production(industry,models,model,mios,add)
+    queue_and_bonus(t,industry,game,loc,add)
     rows=[]
     for i in sorted(set(stock)|set(army)|set(navy)|set(air)):
         k,v=models.get(i,('未知',[]));match=re.match(r'(.+?)_(\d+)$',k)
@@ -198,7 +194,7 @@ def extract(path,tag,game='',lang='zh'):
     fired=b.find(obj(0x4ba2),0,found[0].start())
     add('全局一次性事件','事件ID 本地化标题',([v,loc(str(v)+'.t')] for k,v in (read(b,fired+4)[0] if fired>=0 else []) if k=='$b'))
     from design_data import design_tables
-    design_tables(str(game),add,tables,models,builds,get,val,loc)
+    design_tables(str(game),add,tables,models,builds,get,val,loc,unit_name)
     infrastructure(t,states,prov,tag,tables,add,locations,loc)
     planes=sum(x[1] for x in wings);target=sum(x[2] or 0 for x in wings)
     people=sum(x[3] for x in fleets);required=sum(x[4] for x in fleets)
@@ -210,31 +206,39 @@ def extract(path,tag,game='',lang='zh'):
 
 def infrastructure(t,states,prov,tag,tables,add,locations,loc):
     cores={v for _,v in get(t,0x3361)}
-    types={'$2fab':'基础设施','$2fb6':'空军基地','$4bf6':'海军船坞','$3c8f':'燃油储备库',
-           '$4cc1':'铁路','$4cbe':'补给节点','$31f6':'海军基地','industrial_complex':'民用工厂','arms_factory':'军用工厂'}
+    from industry_data import BUILDINGS,provinces,PLANTS
     districts=[];buildings=[];totals=defaultdict(Counter)
     by_state=defaultdict(list)
     for p,v in prov:
         if str(p) in locations:by_state[locations[str(p)]].append((p,v))
     for s,v in states:
         owner=val(v,0x283e)
-        if (val(v,0x283f) or owner)!=tag:continue
+        controller=val(v,0x283f) or owner
+        controlled=controller==tag
+        blocks=[(p,b) for p,b in by_state[s] if (val(b,0x283f) or controller)==tag]
+        if not controlled and not blocks:continue
         zone='核心' if s in cores else '非核心'
         name=str(loc('STATE_'+str(s)))+' #'+str(s)
         last=val(v,0x3c94)
         date=game_date(last) if isinstance(last,int) and last>0 else None
-        districts.append([name,zone,owner,val(v,0x3635,0x2a12),val(v,0x3635,0x2de4),val(v,0x3635,0x2fe8),val(v,0x32e1,0x3d6c),val(v,0x32e1,0x32e1),date])
-        for p,block in [(None,v),*by_state[s]]:
+        if controlled:
+            districts.append([name,zone,owner,val(v,0x3635,0x2a12),val(v,0x3635,0x2de4),val(v,0x3635,0x2fe8),val(v,0x32e1,0x3d6c),val(v,0x32e1,0x32e1),date])
+            blocks.insert(0,(None,v))
+        for p,block in blocks:
             for k,u in get(block,0x2f59):
                 level=val(u,0x286c);ok=val(u,0x4880);damage=val(u,0x487f)
                 if level==None:continue
                 hit=level-ok if ok is not None else None
-                kind=types.get(k,loc(k))
+                kind=BUILDINGS.get(k,loc(k))
                 buildings.append([kind,name,zone,p,level,ok,hit,damage,date,k])
                 r=totals[kind];r['总']+=level;r[zone]+=level;r['可用']+=ok or 0;r['损']+=hit or 0;r['点']+=damage or 0
                 r[zone+'损']+=hit or 0
-    add('建筑汇总','建筑 等级合计 核心 非核心 完好 受损等级 核心受损 非核心受损 损伤原值',
-        ([k,r['总'],r['核心'],r['非核心'],r['可用'],r['损'],r['核心损'],r['非核心损'],round(r['点'],6)] for k,r in totals.items()))
+    provinces(locations,prov,states,tag,cores,buildings,add,loc)
+    if districts:
+        for name in PLANTS:totals[name]
+    add('建筑汇总','建筑 数量或等级 核心 非核心 完好 受损等级 核心受损 非核心受损 损伤原值',
+        ([k,r['总'],r['核心'],r['非核心'],r['可用'],r['损'],r['核心损'],r['非核心损'],round(r['点'],6)]
+         for k,r in sorted(totals.items(),key=lambda item:PLANTS.index(item[0]) if item[0] in PLANTS else 3)))
     add('建筑分布','建筑 地区 范围 省份 等级 完好 受损等级 损伤原值 地区上次轰炸 代码',buildings)
     add('受损建筑','建筑 地区 范围 省份 等级 完好 受损等级 损伤原值 地区上次轰炸 代码',[r for r in buildings if r[6] or r[7]])
     add('地区人口','地区 范围 所属国 总人口 平民人口 人力估值 顺从度 抵抗度 上次轰炸',districts)

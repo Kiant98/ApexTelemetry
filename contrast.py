@@ -181,7 +181,8 @@ class Compare(QDialog):
             if kind=='index':data=[(d,100*x/ys[0]) for d,x in data] if ys[0] else []
             series.append((self.name(g)+' '+FIELDS[k][1].rstrip('%'),data))
         if kind=='bar':series=[('末值',[(n,p[-1][1]) for n,p in series if p])]
-        self.plot.setdata(series,'line' if kind in ('scale','index') else kind,self.style.currentText())
+        contexts=[(self.db,self.run,g) if self.by.currentData()=='country' else None for g,_,_ in self.lines[start:start+24]]
+        self.plot.setdata(series,'line' if kind in ('scale','index') else kind,self.style.currentText(),contexts)
     def done(self,n):
         if self.worker:self.worker.wait()
         super().done(n)
@@ -214,6 +215,6 @@ class World(QWidget):
             if q in (name+' '+f+' '+display(name+' '+f)).casefold():rows.append([name,f,s.get('time'),*[s.get(k) for k in self.keys]])
         fill(self.g,['国家 / TAG','阵营','时间',*[FIELDS[k][1].rstrip('%') for k in self.keys]],rows)
     def compare(self):
-        ids=[idx.row() for idx in self.g.selectionModel().selectedRows()] or range(self.g.rowCount())
+        ids=self.g.selected_row_ids() or range(self.g.rowCount())
         tags=[self.g.item(i,0).text().split()[-1] for i in ids]
         if tags:compare(self.w,self.w.world['run'],tags,self.keys,archive=all(r.get('sample',{}).get('code')=='save' for r in self.w.world['rows'] if r.get('sample')))

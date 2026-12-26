@@ -345,7 +345,7 @@ class Inspector(QDialog):
         for day in sorted({r['report'].get('date','')[:10] for r in self.order}-{''}):self.dates.addItem(display(day),day)
         self.dates.blockSignals(False);self.filter_dates()
     def changed(self):
-        self.selected=[self.order[i] for i in sorted(r.row() for r in self.files.selectionModel().selectedRows()) if i<len(self.order) and not self.files.isRowHidden(i)]
+        self.selected=[self.order[i] for i in self.files.selected_row_ids() if i<len(self.order)]
         self.calculate()
     def describe(self,i,*_):
         if not 0<=i<len(self.order):return
