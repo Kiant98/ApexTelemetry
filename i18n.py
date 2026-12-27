@@ -9,6 +9,18 @@ def use(lang):
     tr.cache_clear()
 CN={"军用工厂数量":"军用工厂","民用工厂数量":"民用工厂","海军船坞数量":"海军船坞","补给节点":"补给中心","军工厂":"军用工厂","机场":"空军基地","航母":"航空母舰","陆地要塞":"陆上要塞","抵抗度":"抵抗","燃油储备库":"储油罐","军工变化":"军用工厂变化","部队数量（师）":"师数量","AI目标部队数量（师）":"AI 目标师数量","AI控制":"AI 控制","AI非理性值":"AI 非理性值","辖区军工":"控制区军用工厂","辖区民工":"控制区民用工厂","民工":"民用工厂","军工":"军用工厂","累计基建等级":"基础设施总等级","地区人口":"地区人口","全局异常数":"全局异常数","累计国家代码":"已记录国家数","战争伤亡":"战争伤亡","军工机构":"军工机构"}
 EN={
+"支援连数":"Support companies","实装数量":"Issued equipment","实装型号数":"Issued models",
+"在建项目":"Projects underway","待开工":"Queued","船坞分配":"Assigned dockyards","建造进度%":"Build progress %",
+"涉及联队数":"Wings using selection","分配军工":"Assigned military factories","类型汇总":"By type",
+"编制汇总":"By template","编制装备":"Issued equipment","建造明细":"Construction details",
+"联队机型":"Wing models","联队飞机数":"Aircraft in wing","在建":"Underway","分组":"Group",
+"未分类":"Unclassified","装甲部队":"Armor","司令部":"Headquarters","空天母舰":"Mothership",
+"战列巡洋舰":"Battlecruiser","战列舰":"Battleship","驱逐舰":"Destroyer","巡洋舰（未细分）":"Cruiser (unspecified)",
+"重型舰（未细分）":"Heavy hull (unspecified)","轻巡洋舰":"Light cruiser","重巡洋舰":"Heavy cruiser",
+"其他飞机":"Other aircraft","舰载战斗机":"Carrier fighter","舰载海军轰炸机":"Carrier naval bomber",
+"舰载近距支援机":"Carrier CAS","其他舰艇":"Other ships","名称":"Name","导出表格含全部日期":"export includes all dates",
+"游戏日志转存失败":"Could not archive game logs","未找到日志目录":"Log directory missing",
+"磁盘空间不足":"Insufficient disk space","无法读取游戏日志目录":"Cannot read game log directory",
 "下单":"Ordered",
 "下表为各目标最后采样的原生战略值":"Last sampled AI strategy values by target",
 "不能当作行动概率":"These are not probabilities",

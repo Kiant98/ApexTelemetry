@@ -112,15 +112,17 @@ class Collector:
         self.revision=self.c.execute('SELECT coalesce(max(id),0) FROM records').fetchone()[0]
         self.status='等待读取'
     def close(self): self.c.close()
-    def start(self,reason,minimum=1):
+    def start(self,reason,run_id=None):
         now=datetime.datetime.now().isoformat(timespec='seconds')
-        return self.c.execute('INSERT INTO runs(id,started,reason) SELECT max(?,coalesce(max(id),0)+1),?,? FROM runs',
-                              (minimum,now,reason)).lastrowid
+        # Unmanaged imports pass NULL and let SQLite allocate the next rowid.
+        return self.c.execute('INSERT INTO runs(id,started,reason) VALUES(?,?,?)',
+                              (run_id,now,reason)).lastrowid
     def state(self):
         row=self.c.execute("SELECT val FROM state WHERE key='offsets'").fetchone()
         return json.loads(row[0]) if row else {'root':str(self.logs.resolve()),'run':0}
     def poll(self,on_launch=None):
         self.more=False
+        self.log_limits={}
         st=self.state()
         root=str(self.logs.resolve())
         if st['root']!=root: st={'root':root,'run':0}
@@ -153,7 +155,11 @@ class Collector:
                         if start>=0:
                             stop=chunk.rfind(b'\n',0,start)+1
                             self.more=True
+                    # Do not let raw game logs cross the launch marker for the next run.
+                    end=pos+len(chunk)
                     pos+=stop
+                    cut=src=='game' and (self.more or b'[[ Launching ' in chunk[stop:])
+                    self.log_limits[src+'.log']=pos if cut or end<n else end
                     f.seek(max(0,pos-96))
                     st[src]={'pos':pos,'anchor':f.read(min(pos,96)).hex()}
                     blocks[src]=chunk[:stop]
@@ -227,8 +233,14 @@ class Collector:
 def unpack(row):
     return dict(time=row['stamp'],tag=row['tag'],kind=row['kind'],code=row['code'],**json.loads(row['data']))
 
+def recent_runs(c,limit=-1):
+    """Newest first, including same-second launches. Legacy IDs were monotonic."""
+    return c.execute("""SELECT r.* FROM runs r
+        LEFT JOIN json_each((SELECT val FROM state WHERE key='run_order')) seq ON seq.value=r.id
+        ORDER BY seq.key DESC,r.id DESC LIMIT ?""",(limit,))
+
 def dashboard(c,run):
-    runs=[dict(r) for r in c.execute('SELECT * FROM runs ORDER BY id DESC')]
+    runs=[dict(r) for r in recent_runs(c)]
     if not run and runs: run=runs[0]['id']
     countries={}
     latest=''

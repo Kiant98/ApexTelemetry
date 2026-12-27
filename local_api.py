@@ -3,7 +3,7 @@ import contextlib, http.server, json, re, secrets, sqlite3, threading
 from pathlib import Path
 from urllib.parse import urlsplit,parse_qs,unquote
 import time,unicodedata
-from collector import dashboard, unpack,has_archive
+from collector import dashboard, unpack,has_archive,recent_runs
 from contract import OPS, PORT, PREFIX, KEY, VERSION, openapi
 from probe import FIELDS,DIP,CATEGORIES
 from labels import NAMES
@@ -35,7 +35,7 @@ def summary(r):
             'source':s.get('code'),**{k:s.get(k) for k in ('AI','WAR','DIV','WANT','MIL_AV','FUEL')}}
 def query(c,op,args,state):
     p=validate(op,args)
-    run=p.get('run',0) or c.execute('SELECT coalesce(max(id),0) FROM runs').fetchone()[0]
+    run=p.get('run',0) or next(recent_runs(c,1),(0,))[0]
     limit=p.get('limit',30)
     tag=p.get('tag')
     result={'version':VERSION,'run':run}
@@ -46,7 +46,7 @@ def query(c,op,args,state):
         from save_reader import METRICS
         return dict(result,fields={k:{'section':g,'category':CATEGORIES[k],'label':l,'variable':v,'legacy_only':g=='旧版校准','archive_only':g=='存档','ratio':l.endswith('%')} for k,(g,l,v) in FIELDS.items()},diplomacy=DIP,save_fields=METRICS)
     if op=='runs':
-        return dict(result,items=[dict(r) for r in c.execute('SELECT * FROM runs ORDER BY id DESC LIMIT ?',(limit,))])
+        return dict(result,items=[dict(r) for r in recent_runs(c,limit)])
     if op=='compare':
         from analysis_core import daily,result as summarize
         source='save' if p.get('archive') else 'sample'

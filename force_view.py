@@ -1,6 +1,6 @@
 """Deployed units, attributed manpower and national equipment coverage."""
 from i18n import display
-import contextlib,json,csv,hashlib,time
+import contextlib,json,hashlib,time
 from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QApplication,QWidget,QDialog,QVBoxLayout,QTabWidget,QLineEdit,QComboBox,
@@ -11,7 +11,7 @@ from local_api import reader
 from desktop import label,button,combo,cell,table,box,row,WHITE,GRAY,MINT,AMBER
 from graphs import Plot,number
 from formation_data import frames,changes,totals,ratio,delta
-from app import safe
+from table_export import choose_table,table_writer
 
 def pct(v):
     return '—' if v is None else f'{v:.2%}'
@@ -47,7 +47,10 @@ class Forces(QWidget):
         v=QVBoxLayout(self);v.setContentsMargins(0,9,0,0);v.setSpacing(7)
         bar=row(6);v.addLayout(bar)
         self.source=label('',GRAY,12);self.source.setWordWrap(True);bar.addWidget(self.source,1)
-        if not standalone:bar.addWidget(button('读取本地存档',self.browse))
+        if not standalone:
+            from i18n import choose
+            bar.addWidget(button(choose('分类分析','By type'),self.analyse_units))
+            bar.addWidget(button('读取本地存档',self.browse))
         bar.addWidget(button('导出',self.export))
         cards=row(6);v.addLayout(cards);self.cards=[]
         for title in ('部队数量（师）','较上次变化','人员满编率','人员缺额'):
@@ -66,7 +69,8 @@ class Forces(QWidget):
         self.tabs.addTab(page,display('各编制'))
         self.equipment=setup_grid(['装备','库存率','实装率','库存','库存变化','现役','应配','缺装','库存 / 现役'],[130,89,89,99,102,105,105,92,112])
         if not standalone:
-            self.tabs.addTab(win.atlas.page('陆军编制','陆军明细','营连参数','兵员来源'),display('编制明细'))
+            self.army_panel=win.atlas.page('陆军编制','陆军明细','营连参数','兵员来源')
+            self.tabs.addTab(self.army_panel,display('编制明细'))
             self.tabs.addTab(self.equipment,display('装备保障'))
         self.equipment.cellDoubleClicked.connect(self.show_item)
         trend=QWidget();t=QVBoxLayout(trend);t.setContentsMargins(0,6,0,0);t.setSpacing(3)
@@ -76,6 +80,10 @@ class Forces(QWidget):
         self.hint=label('',AMBER,12);self.hint.setWordWrap(True);v.addWidget(self.hint)
         self.search.textChanged.connect(self.list_units);self.idle.toggled.connect(self.list_units)
         self.base.currentIndexChanged.connect(self.render);self.curve.currentIndexChanged.connect(self.draw);self.tabs.currentChanged.connect(self.message)
+    def analyse_units(self):
+        self.tabs.setCurrentWidget(self.army_panel)
+        self.army_panel.analyse_units()
+
     def refresh(self,*_):
         w=self.win
         if self.standalone or w.tabs.currentWidget()!=self or not w.tag:return
@@ -198,24 +206,21 @@ class Forces(QWidget):
             self.hint.setText(display('当前没有可导出的装备快照。'));return
         if self.tabs.currentWidget()!=self.equipment and not self.data:
             self.hint.setText(display('请先读取存档，再导出编制明细。'));return
-        path=self.win.lib.path/'导出'/(self.tag+' - 陆军建设 - '+time.strftime('%Y%m%d %H%M%S')+'.csv')
-        name,_=QFileDialog.getSaveFileName(self,display('导出陆军建设'),str(path),'CSV (*.csv)')
+        path=self.win.lib.path/'导出'/(self.tag+' - 陆军建设 - '+time.strftime('%Y%m%d %H%M%S'))
+        name=choose_table(self,'导出陆军建设',path)
         if not name:return
         try:
-            with open(name,'w',encoding='utf-8-sig',newline='') as file:
-                w=csv.writer(file)
+            with table_writer(name) as w:
                 if self.tabs.currentWidget()==self.equipment:
-                    grid=self.equipment;w.writerow(['国家','日期',*[grid.horizontalHeaderItem(i).text() for i in range(grid.columnCount())]])
-                    for i in range(grid.rowCount()):
-                        w.writerow([self.tag,self.snapshots[-1][0] if self.snapshots else '',*[safe(grid.item(i,j).text()) for j in range(grid.columnCount())]])
+                    self.equipment.write_table(w,prefix=display(['国家','日期']),metadata=[self.tag,self.snapshots[-1][0]])
                 else:
-                    w.writerow(['国家','存档日期','对比日期',*HEAD])
+                    w.writerow(display(['国家','存档日期','对比日期',*HEAD]))
                     for i in range(len(self.data)):
                         info=changes(self.data,i,0 if self.base.currentIndex() else None)
                         for r in info['formations']:
-                            w.writerow([self.tag,info['date'],info['previous_date'],*[safe(x) for x in template_row(r)]])
+                            w.writerow([self.tag,info['date'],info['previous_date'],*template_row(r)])
             self.hint.setText(display('已保存  '+name))
-        except OSError as e:QMessageBox.warning(self,display('导出失败'),display(str(e)))
+        except (OSError,ValueError) as e:QMessageBox.warning(self,display('导出失败'),display(str(e)))
     def browse(self):
         files,_=QFileDialog.getOpenFileNames(self,display('选择同一战役的一份或多份存档'),self.win.lib.cfg['paths']['saves'],display('存档 (*.hoi4 *.zip *.txt)'))
         if not files:return

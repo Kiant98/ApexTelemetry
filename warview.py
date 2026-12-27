@@ -95,13 +95,14 @@ class Wars(QDialog):
         if self.pages.currentIndex()==0:self.pages.setCurrentIndex(1);self.note.setText(display('请选中一个国家参战区间后再导出。'));return
         r=self.selected()
         if not r:return
-        dest=self.win.lib.path/f'第 {self.number:02} 局'/'导出'/f"{r['tag']} - 战时快照 - {r['start']}.csv"
-        path,_=QFileDialog.getSaveFileName(self,display('战时全指标'),str(dest),'CSV (*.csv)')
+        from table_export import choose_table
+        dest=self.win.lib.path/f'第 {self.number:02} 局'/'导出'/f"{r['tag']} - 战时快照 - {r['start']}"
+        path=choose_table(self,'战时全指标',dest)
         if path:
             try:
                 with contextlib.closing(reader(self.win.opts.db)) as c:export_period(c,self.number,r,path)
                 self.note.setText(display('已保存  '+path))
-            except OSError as ex:QMessageBox.warning(self,display('无法导出'),display(str(ex)))
+            except (OSError,ValueError) as ex:QMessageBox.warning(self,display('无法导出'),display(str(ex)))
     def full(self):
         if self.pages.currentIndex()==0:self.pages.setCurrentIndex(1);self.note.setText(display('请选中一个国家参战区间后再导出。'));return
         from wartime import export_full

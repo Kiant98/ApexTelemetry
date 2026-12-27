@@ -3,7 +3,8 @@ import os,sqlite3,tempfile,unittest,zipfile
 from pathlib import Path
 from types import SimpleNamespace
 from local_api import query
-from workspaces import Library,Recorder,Full,record_paths,read
+from workspaces import Library,Recorder,Full,record_paths,read,next_run_number
+from collector import dashboard
 from save_reader import analyze,compare,cached
 from test_telemetry import lines
 
@@ -56,7 +57,7 @@ class ArchiveTest(unittest.TestCase):
             self.assertEqual(self.rec.c.execute('SELECT count(*) FROM '+table).fetchone()[0],0)
         self.assertEqual(self.rec.count(),1)
         self.rec.close();self.lib.remove(first,2);self.open()
-        self.assertEqual(self.rec.start('next'),3)
+        self.assertEqual(self.rec.start('next'),1)
         self.rec.finish();self.rec.close()
         self.lib.create('test space')
         self.lib.remove(self.lib.space)
@@ -66,6 +67,56 @@ class ArchiveTest(unittest.TestCase):
         self.lib.apply(self.opts);self.open()
         self.assertEqual(self.rec.count(),0)
         self.assertTrue(self.source.is_file())
+    def test_reuse_tail_after_legacy_deletion(self):
+        for i in range(1,6):
+            self.assertEqual(self.rec.start(str(i)),i)
+            self.rec.finish()
+        self.rec.close()
+        for i in (4,5):self.lib.remove(self.lib.space,i)
+        self.open()
+        with self.rec.c:
+            self.rec.c.execute("DELETE FROM state WHERE key='run_order'")
+            self.rec.put('next_run',6)
+        self.assertEqual(dashboard(self.rec.c,0)['run'],3)
+        self.assertEqual(next_run_number(self.rec.c,self.lib.path),4)
+        self.assertEqual(self.rec.start('new 4'),4)
+        self.assertEqual(read(self.lib.path/'第 04 局'/'对局信息.json')['note'],'new 4')
+        self.rec.finish()
+        self.assertEqual(self.rec.start('new 5'),5)
+        self.rec.finish()
+        self.assertFalse((self.lib.path/'第 06 局').exists())
+
+    def test_reuse_middle_and_follow_latest(self):
+        for i in range(1,6):
+            self.rec.start(str(i));self.rec.finish()
+        keep=self.lib.path/'第 05 局'/'对局信息.json'
+        original=keep.read_bytes()
+        self.rec.close()
+        for i in (2,4):self.lib.remove(self.lib.space,i)
+        self.open()
+        self.assertEqual(self.rec.start('new 2'),2)
+        self.assertEqual(dashboard(self.rec.c,0)['run'],2)
+        self.log.write_bytes(b'[[ Launching A ]]\n[[ Launching B ]]\n')
+        self.rec.poll()
+        self.assertEqual(self.rec.active,4)
+        self.rec.finish()
+        with self.rec.c:self.rec.c.execute("UPDATE runs SET started='2026-01-01T00:00:00'")
+        self.rec.close();self.open()
+        self.assertEqual(dashboard(self.rec.c,0)['run'],4)
+        self.assertEqual(query(self.rec.c,'status',{}, {})['run'],4)
+        self.assertEqual([r['id'] for r in query(self.rec.c,'runs',{}, {})['items']],[4,2,5,3,1])
+        self.assertEqual(keep.read_bytes(),original)
+        self.rec.close();self.lib.remove(self.lib.space,4);self.open()
+        self.assertEqual(dashboard(self.rec.c,0)['run'],2)
+
+    def test_orphan_directory_never_overwritten(self):
+        root=self.lib.path/'第 01 局'
+        root.mkdir();(root/'marker').write_bytes(b'private')
+        self.assertEqual(next_run_number(self.rec.c,self.lib.path),2)
+        self.assertEqual(self.rec.start(),2)
+        self.rec.finish()
+        self.assertEqual((root/'marker').read_bytes(),b'private')
+
     def test_delete_rollback(self):
         self.rec.start();self.rec.finish()
         self.rec.c.execute("CREATE TRIGGER fail BEFORE DELETE ON runs BEGIN SELECT RAISE(ABORT,'test'); END")

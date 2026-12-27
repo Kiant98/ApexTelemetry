@@ -1,10 +1,22 @@
 """Workspace lifecycle, HOI4 location discovery and non-destructive save capture."""
 import contextlib, datetime, hashlib, json, os, re, shutil, sqlite3, string, time, uuid
 from pathlib import Path
-from collector import Collector,connect
+from collector import Collector,connect,recent_runs
+from log_archive import LogArchive,baseline as log_baseline
 from probe import SAVE_KEYS
 from save_reader import peek,cached,transaction
 MAX_RUNS=20
+def next_run_number(c,folder):
+    """Reuse the lowest free number without claiming an existing directory."""
+    occupied={row[0] for row in c.execute('SELECT id FROM runs')}
+    number=1
+    while number in occupied or os.path.lexists(folder/f'第 {number:02} 局'):
+        number+=1
+    return number
+
+def save_run_order(c,ids):
+    c.execute("INSERT OR REPLACE INTO state VALUES('run_order',?)",(json.dumps(ids),))
+
 def now():return datetime.datetime.now().isoformat(timespec='seconds')
 def read(path,default=None):
     try:return json.loads(Path(path).read_text(encoding='utf-8-sig'))
@@ -229,12 +241,14 @@ class Library:
                         real_child(target,folder)
                         if read(target/'对局信息.json',{}).get('run')!=run:raise ValueError('Run metadata mismatch')
                         target.rename(staged);moved=True
-                    c.execute("INSERT INTO state VALUES('next_run',?) ON CONFLICT(key) DO UPDATE SET val=CAST(max(CAST(val AS INTEGER),?) AS TEXT)",(str(run+1),run+1))
+                    c.execute("DELETE FROM state WHERE key='next_run'")
                     c.execute('DELETE FROM force_index WHERE aid IN (SELECT id FROM archives WHERE run=?)',(run,))
                     for name in ('forces','save_samples','archives','sessions','war_periods','latest','records'):
                         c.execute(f'DELETE FROM {name} WHERE run=?',(run,))
                     c.execute("DELETE FROM state WHERE key='offsets' AND json_extract(val,'$.run')=?",(run,))
+                    c.execute("DELETE FROM state WHERE key='log_archive' AND json_extract(val,'$.run')=?",(run,))
                     c.execute('DELETE FROM runs WHERE id=?',(run,))
+                    save_run_order(c,[r[0] for r in recent_runs(c)][::-1])
             if run is None:
                 folder.rename(staged);moved=True
                 remaining=self.list()
@@ -259,6 +273,33 @@ class Recorder:
         self.session=self.get('recording',{});self.active=self.session.get('id',0)
         self.saved=self.count_saves()
         self.continuous=bool(self.session.get('continuous',True))
+        self.logs=None;self.closed=False
+        if self.active and self.session.get('archive_logs',True):
+            state=self.get('log_archive',{})
+            if state.get('run')!=self.active or state.get('root')!=str(self.opts.logs.resolve()):
+                state=self.new_log_state(self.active,self.worker.state())
+                with self.c:self.put('log_archive',state)
+            self.logs=LogArchive(self.opts.logs,self.folder/f'第 {self.active:02} 局',state)
+    def new_log_state(self,run,offsets,auto=False):
+        files={};waiting=False
+        if auto and self.logs:
+            waiting=self.logs.state.get('waiting',False)
+            for k,v in self.logs.state['files'].items():
+                files[k]={field:v[field] for field in ('pos','anchor','identity','waiting') if field in v}
+        else:
+            try:files=log_baseline(self.opts.logs,offsets)
+            except OSError:
+                self.warning='无法读取游戏日志目录'
+                waiting=True
+        return dict(run=run,root=str(self.opts.logs.resolve()),files=files,count=0,bytes=0,waiting=waiting)
+    def poll_logs(self):
+        n=self.worker.poll(self.boundary)
+        if self.active and self.logs:
+            previous=json.dumps(self.logs.state)
+            self.logs.sync(self.worker.log_limits,self.worker.more)
+            if previous!=json.dumps(self.logs.state):
+                with self.c:self.put('log_archive',self.logs.state)
+        return n
     def get(self,key,default):
         r=self.c.execute('SELECT val FROM state WHERE key=?',(key,)).fetchone()
         return json.loads(r[0]) if r else default
@@ -267,43 +308,65 @@ class Recorder:
     def count_saves(self):
         return self.c.execute('SELECT count(*) FROM archives WHERE run=?',(self.active,)).fetchone()[0]
     def count(self):return self.c.execute('SELECT count(*) FROM runs').fetchone()[0]
-    def close(self):self.worker.close()
-    def start(self,note='',continuous=True,auto=False):
+    def close(self):
+        if self.closed:return
+        self.closed=True
+        try:
+            if self.active and self.logs:
+                self.poll_logs()
+                while self.worker.more:self.poll_logs()
+        except (Full,OSError,sqlite3.Error,ValueError):
+            # The saved cursors allow an active session to resume at next launch.
+            pass
+        finally:self.worker.close()
+    def start(self,note='',continuous=True,auto=False,archive_logs=True):
         if self.active:raise ValueError('已有正在记录的测试')
         if self.count()>=MAX_RUNS:raise Full('当前工作区已满 20 局。请新建工作区，历史记录不会被覆盖。')
+        if auto:archive_logs=self.session.get('archive_logs',True)
+        self.warning=''
         try:mods=read(self.opts.logs.parent/'dlc_load.json',{}).get('enabled_mods',[])
         except (ValueError,OSError):mods=[]
         try:version=read(Path(self.opts.lib.cfg['paths']['game'])/'launcher-settings.json',{}).get('rawVersion','')
         except (ValueError,OSError):version=''
         with self.c:
-            run=self.worker.start(note.strip()[:100] or '游戏测试',self.get('next_run',1))
-            self.put('next_run',run+1)
+            # Retire the old high-water mark and acquire a write lock before choosing a slot.
+            self.c.execute("DELETE FROM state WHERE key='next_run'")
+            order=[r[0] for r in recent_runs(self.c)][::-1]
+            run=self.worker.start(note.strip()[:100] or '游戏测试',next_run_number(self.c,self.folder))
+            save_run_order(self.c,order+[run])
             root=self.folder/f'第 {run:02} 局'
-            if root.exists():raise FileExistsError(str(root))
+            root.mkdir()
             tree(root)
             transaction(root/'对局信息.json',dict(run=run,started=now(),note=note,workspace=self.opts.lib.meta,
-                        launcher_mods=mods,game_version=version,continuous=continuous))
+                        launcher_mods=mods,game_version=version,continuous=continuous,archive_logs=archive_logs))
             self.c.execute("INSERT INTO sessions VALUES (?,NULL,'',?,'live')",(run,note))
             state=self.worker.state() if auto else seed(self.opts.logs,run)
             state.update(run=run,active=False,last='',partial={},opponents={})
             self.put('offsets',state)
             baseline=self.session.get('seen',{}) if auto else autosaves(self.saves)
-            self.session=dict(id=run,seen=baseline,continuous=continuous,launch=False,campaign='')
+            self.session=dict(id=run,seen=baseline,continuous=continuous,launch=False,campaign='',archive_logs=archive_logs)
+            if archive_logs:
+                log_state=self.new_log_state(run,state,auto)
+                self.put('log_archive',log_state)
             self.put('recording',self.session)
+        self.logs=LogArchive(self.opts.logs,root,log_state) if archive_logs else None
         self.active=run;self.saved=0;self.continuous=continuous
-        self.warning='';self.pending.clear()
+        self.pending.clear()
         return run
     def finish(self,drain=True):
         if not self.active:return
         if drain:
             for _ in range(200):
-                old=self.worker.state();self.worker.poll(self.boundary)
+                old=self.worker.state();self.poll_logs()
                 if self.worker.state()==old:break
             self.capture(force=True)
             if self.pending:raise ValueError('自动存档仍在写入，稍后再结束本局')
             if not self.active:return
         end=now();info=self.folder/f'第 {self.active:02} 局'/'对局信息.json'
         data=read(info,{});data.update(ended=end,saves=self.saved,campaign=self.session.get('campaign'))
+        if self.logs:
+            data.update(archive_logs=True,log_files=self.logs.state['count'],log_bytes=self.logs.state['bytes'],
+                        log_warning=self.logs.warning)
         transaction(info,data)
         with self.c:
             self.c.execute('UPDATE sessions SET ended=? WHERE run=?',(end,self.active))
@@ -330,8 +393,8 @@ class Recorder:
                     with self.c:index_save(self.c,run,aid,report)
                 except Exception as ex:self.warning='旧存档编制索引未更新 · '+str(ex)
             return 0
-        n=self.worker.poll(self.boundary)
-        while self.worker.more:n+=self.worker.poll(self.boundary)
+        n=self.poll_logs()
+        while self.worker.more:n+=self.poll_logs()
         self.capture()
         return n
     def capture(self,force=False):

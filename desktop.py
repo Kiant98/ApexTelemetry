@@ -176,7 +176,7 @@ class Window(QMainWindow,Studio):
         self.compare_btn=button('统计分析',compare_runs);self.compare_btn.setObjectName('main')
         top.addWidget(self.compare_btn)
         top.addWidget(button('存档与对比',self.inspect_saves))
-        out=QPushButton(display('导出 CSV   '));menu=QMenu(out)
+        out=QPushButton(display('导出表格'));menu=QMenu(out)
         for title,cat in [('国家快照','sample'),('外交战略值','dip'),('事件记录','events')]:
             for single in (True,False):
                 menu.addAction(display(('所选国家' if single else '全部国家')+'   /   '+title),lambda chk=False,k=cat,s=single:self.export(k,s))
@@ -317,7 +317,14 @@ class Window(QMainWindow,Studio):
         self.sync_bar()
         if rev==-1:return
         changed=self.rev!=rev
-        if not self.feed.error:self.line.setText(display(f'{self.feed.status}   ·   {rev[0]:,} 条记录    '+self.feed.warn))
+        if not self.feed.error:
+            text=display(f'{self.feed.status}   ·   {rev[0]:,} 条记录')
+            if self.feed.log_stats is not None:
+                from i18n import choose
+                count,size=self.feed.log_stats
+                amount=f'{size/1048576:.1f} MiB' if size>=1048576 else f'{size/1024:.1f} KiB' if size>=1024 else f'{size} B'
+                text+='   ·   '+choose(f'日志转存 {count} 份',f'Archived logs {count}')+f' / {amount}'
+            self.line.setText(text+'    '+display(self.feed.warn))
         if changed:
             self.reload();self.rev=rev
 
@@ -499,12 +506,13 @@ class Window(QMainWindow,Studio):
         tag=self.tag if single else '';run=self.world['run']
         if not run or single and not tag:
             QMessageBox.information(self,display('导出'),display('请先选择有数据的对局和国家。'));return
-        path,_=QFileDialog.getSaveFileName(self,display('导出 CSV'),str(self.lib.path/f'第 {run:02} 局'/'导出'/f'第 {run:02} 局 - {tag or "全部国家"} - {dict(sample="国家快照",dip="外交战略",events="事件记录")[kind]}.csv'),'CSV (*.csv)')
+        from table_export import choose_table,table_writer
+        from app import record_rows
+        path=choose_table(self,'导出表格',self.lib.path/f'第 {run:02} 局'/'导出'/f'第 {run:02} 局 - {tag or "全部国家"} - {dict(sample="国家快照",dip="外交战略",events="事件记录")[kind]}')
         if not path:return
-        if not path.lower().endswith('.csv'):path+='.csv'
         try:
-            with contextlib.closing(reader(self.opts.db)) as c,open(path,'wb') as stream:
-                self.export_csv(c,run,kind,tag,stream)
+            with contextlib.closing(reader(self.opts.db)) as c,table_writer(path) as writer:
+                for record in record_rows(c,run,kind,tag):writer.writerow(record)
             QMessageBox.information(self,display('导出完成'),display(path))
         except Exception as e:QMessageBox.warning(self,display('导出失败'),display(str(e)))
     def settings(self):

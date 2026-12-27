@@ -4,7 +4,8 @@ from PySide6.QtWidgets import (QWidget,QLineEdit,QDialog,QVBoxLayout,QTabWidget,
     QSizePolicy,QApplication,QLabel,QFileDialog,QMessageBox)
 from PySide6.QtCore import Qt,QThread,Signal,QTimer
 from PySide6.QtGui import QColor
-import csv,time,statistics
+import time,statistics
+from table_export import choose_table,table_writer
 from graphs import Plot,number
 from widgets import pick
 from multidata import collect,paired
@@ -36,7 +37,7 @@ class Lab(QWidget):
         self.x=MetricMenu();self.x.setMinimumContentsLength(5);self.x.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         bar.addWidget(self.x,1)
         if params is None:bar.addWidget(button('放大',self.expand))
-        else:bar.addWidget(button('导出 CSV',self.export))
+        else:bar.addWidget(button('导出表格',self.export))
         span=row(5);v.addLayout(span);span.addWidget(label('时段',GRAY))
         self.dates=[]
         for k in ('start','end'):
@@ -163,7 +164,7 @@ class Lab(QWidget):
                 for j,k in enumerate(self.keys,1):
                     item=cell(number(record.get(k)),WHITE,True);item.setToolTip(display(HEAD[k]+'   '+str(record.get(k,'—'))+f'    有效 {counts.get(k,0)} 局'))
                     target.setItem(i,j,item)
-            if len(self.data)>1000:self.note.setText(display(self.note.text()+' · 表格显示最近 1000 天，CSV 含全部日期'))
+            if len(self.data)>1000:self.note.setText(display(self.note.text()+' · 表格显示最近 1000 天，导出表格含全部日期'))
         elif matrix:
             for i,a in enumerate(self.keys):
                 target.setItem(i,0,cell(HEAD[a],MINT))
@@ -180,13 +181,13 @@ class Lab(QWidget):
                 for j,v in enumerate(row):target.setItem(i,j,cell(number(v),WHITE if j else MINT,j>0))
         target.setUpdatesEnabled(True)
     def export(self):
-        path,_=QFileDialog.getSaveFileName(self,display('导出全时段'),str(self.win.lib.path/'导出'/('多指标 - '+time.strftime('%Y%m%d %H%M%S')+'.csv')),'CSV (*.csv)')
+        path=choose_table(self,'导出全时段',self.win.lib.path/'导出'/('多指标 - '+time.strftime('%Y%m%d %H%M%S')))
         if not path:return
         try:
-            with open(path,'w',encoding='utf-8-sig',newline='') as f:
-                w=csv.writer(f);w.writerow(['国家','日期',*[HEAD[k] for k in self.keys],*[k+' 有效局数' for k in self.keys]])
+            with table_writer(path) as w:
+                w.writerow(display(['国家','日期',*[HEAD[k] for k in self.keys],*[k+' 有效局数' for k in self.keys]]))
                 for d,r,n in self.data:w.writerow([self.params['tag'],d,*[r.get(k) for k in self.keys],*[n.get(k,0) for k in self.keys]])
-        except OSError as e:QMessageBox.warning(self,display('导出失败'),display(str(e)))
+        except (OSError,ValueError) as e:QMessageBox.warning(self,display('导出失败'),display(str(e)))
 
 def show_lab(win,params,keys):
     d=QDialog(win);d.setWindowTitle(display('多指标分析   /   '+params['tag']))

@@ -20,7 +20,7 @@ SERIES={'wings':'联队数','planes':'部署飞机','aircraft':'飞机总数','a
 
 def snapshot(path,tag,game,folder):
     st=path.stat()
-    key=hashlib.sha256(repr((str(path),st.st_size,st.st_mtime_ns,game,tag,9,i18n.LANG)).encode()).hexdigest()
+    key=hashlib.sha256(repr((str(path),st.st_size,st.st_mtime_ns,game,tag,10,i18n.LANG)).encode()).hexdigest()
     dest=folder/(key+'.json')
     if dest.is_file():
         try:return json.loads(dest.read_text(encoding='utf8'))

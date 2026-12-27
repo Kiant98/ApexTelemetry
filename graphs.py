@@ -172,16 +172,21 @@ class Plot(QWidget):
                 yy=round(Y(ys[i]));p.setPen(QColor(ui.color('#2b3b47')));p.drawLine(x0,yy,w-20,yy)
                 p.setPen(gray);p.drawText(x0-fm.horizontalAdvance(lab)-10,yy+4,display(lab))
             if self.kind=='bar':
-                period=max(1,int(opt.get('xstep',math.ceil(len(rows)*55/dx))))
-                for j,(x,y,t,_,tip) in enumerate(rows):
-                    bw=max(1,min(65,.7*dx/len(rows)));xx=X(x);yy=Y(y)
-                    if not a<=x<=b:continue
-                    v0=max(y0,min(y0+dy,Y(0)));yy=max(y0,min(y0+dy,yy))
-                    p.fillRect(QRectF(xx-bw/2,min(yy,v0),bw,max(1,abs(yy-v0))),ink(j))
-                    if j%period==0:
-                        txt=fm.elidedText(display(str(t)),Qt.TextElideMode.ElideLeft,int(max(45,dx/len(rows)-4)))
-                        p.drawText(int(xx-fm.horizontalAdvance(txt)/2),h-11,display(txt))
-                    self.hits.append((xx,yy,tip))
+                groups=max(1,b-a);period=max(1,int(opt.get('xstep',math.ceil(groups*55/dx))))
+                width=min(90,.78*dx/groups)/len(series)
+                labelled=set()
+                for i,(_,points) in enumerate(series):
+                    for x,y,t,_,tip in points:
+                        if not a<=x<=b:continue
+                        xx=X(x)+(i-(len(series)-1)/2)*width
+                        v0=max(y0,min(y0+dy,Y(0)));yy=max(y0,min(y0+dy,Y(y)))
+                        bw=max(1,width*.92)
+                        p.fillRect(QRectF(xx-bw/2,min(yy,v0),bw,max(1,abs(yy-v0))),ink(i if len(series)>1 else int(x)))
+                        if x not in labelled and x%period==0:
+                            labelled.add(x)
+                            txt=fm.elidedText(display(str(t)),Qt.TextElideMode.ElideLeft,int(max(45,dx/groups-4)))
+                            p.drawText(int(X(x)-fm.horizontalAdvance(txt)/2),h-11,display(txt))
+                        self.hits.append((xx,yy,tip))
                 return
             xstep=opt.get('xstep',(b-a)/max(1,int(dx/120)))
             whole_x=numeric and all(float(r[0]).is_integer() for r in rows)
@@ -210,7 +215,9 @@ class Plot(QWidget):
                 if self.kind=='band':
                     shape=QPolygonF([QPointF(X(r[0]),Y(r[1]+r[3])) for r in pts]+[QPointF(X(r[0]),Y(r[1]-r[3])) for r in reversed(pts)])
                     shade=QColor(c);shade.setAlpha(42);p.setPen(Qt.PenStyle.NoPen);p.setBrush(shade);p.drawPolygon(shape)
-                p.setPen(QPen(c,1.9 if len(self.data)<7 else 1.25));p.setBrush(Qt.BrushStyle.NoBrush)
+                pen=QPen(c,1.9 if len(self.data)<7 else 1.25)
+                if name.startswith('B · '):pen.setStyle(Qt.PenStyle.DashLine)
+                p.setPen(pen);p.setBrush(Qt.BrushStyle.NoBrush)
                 if self.kind=='scatter':
                     p.setPen(QPen(c,4,Qt.PenStyle.SolidLine,Qt.PenCapStyle.RoundCap));p.drawPoints(line)
                 else:

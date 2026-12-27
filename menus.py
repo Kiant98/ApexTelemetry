@@ -109,9 +109,22 @@ def build(w,export_menu):
     f=menu('文件')
     create=action(f,'新建工作区',w.create_btn.click,'Ctrl+N')
     action(f,'打开工作区目录',lambda:os.startfile(w.lib.path),'Ctrl+Shift+O')
+    def open_run_logs():
+        run=w.runs.currentData() or w.feed.active or w.world.get('run')
+        if not run:return
+        path=w.lib.path/f'第 {run:02} 局'/'游戏日志'
+        title=choose('打开本局游戏日志','Open run logs')
+        if not path.is_dir():
+            QMessageBox.information(w,title,choose('本局尚无日志副本。开始测试时可勾选“自动转存游戏日志”。',
+                                                   'No archived logs for this run. Enable log archiving when starting a test.'))
+            return
+        try:os.startfile(path)
+        except OSError as e:QMessageBox.warning(w,title,str(e))
+    run_logs=action(f,choose('打开本局游戏日志','Open run logs'),open_run_logs)
+    f.aboutToShow.connect(lambda:run_logs.setEnabled(bool(w.feed.active or w.world.get('run'))))
     f.addAction(w.delete_run);f.addAction(w.delete_space)
     action(f,'存档与对比',w.inspect_saves,'Ctrl+O')
-    share=f.addMenu(display('导出 CSV'));share.addActions(export_menu.actions())
+    share=f.addMenu(display('导出表格'));share.addActions(export_menu.actions())
     from close_behavior import CloseBehavior
     f.addSeparator()
     action(f,'创建桌面快捷方式',lambda:create_desktop_shortcut(w))

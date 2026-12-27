@@ -39,14 +39,14 @@ def events(c,run,tag=None,limit=5000):
         " ORDER BY id DESC LIMIT ?",[run]+([tag,tag] if tag else [])+[limit])]
 def export_period(c,run,period,path):
     from probe import FIELDS
-    from app import safe
+    from table_export import table_writer
     keys=[k for k,(_,_,v) in FIELDS.items() if v]
-    with open(path,'w',encoding='utf-8-sig',newline='') as f:
-        w=csv.writer(f);w.writerow(['局号','国家','时间','敌方',*[FIELDS[k][1]+' '+k for k in keys]])
+    with table_writer(path) as w:
+        w.writerow(['局号','国家','时间','敌方',*[FIELDS[k][1]+' '+k for k in keys]])
         for stamp,s in c.execute("""SELECT stamp,data FROM records WHERE run=? AND tag=? AND kind='sample'
           AND id BETWEEN ? AND ? ORDER BY id""",(run,period['tag'],period['first'],period['last'])):
             d=json.loads(s)
-            if d.get('WAR')==1:w.writerow([run,period['tag'],stamp,safe(' '.join(d.get('enemies',[]))),*[d.get(k) for k in keys]])
+            if d.get('WAR')==1:w.writerow([run,period['tag'],stamp,' '.join(d.get('enemies',[])),*[d.get(k) for k in keys]])
 
 def export_full(c,run,period,path):
     """Export all recorded fields, plus links to related saves. No save blobs copied."""

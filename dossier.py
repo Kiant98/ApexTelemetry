@@ -61,7 +61,7 @@ def resources(game,lang):
     return names,states
 
 def category(token):
-    if any(x in token for x in ('plane','airframe','fighter','bomber','cas_equipment','interceptor','naval_patrol')):return '空军'
+    if any(x in token for x in ('plane','airframe','fighter','bomber','cas_equipment','interceptor','naval_patrol','mothership_equipment')):return '空军'
     if 'tank' in token or 'armored' in token:return '装甲'
     if any(x in token for x in ('ship_','submarine','cruiser','destroyer','carrier','battleship','convoy')):return '海军'
     if 'artillery' in token or 'anti_' in token:return '火炮'
@@ -113,10 +113,10 @@ def extract(path,tag,game='',lang='zh'):
     army=Counter();navy=Counter();air=Counter()
     builds={ref(v):v for v in many(templates,0x2f50)}
     forces=get(t,0x2faa)
-    divisions=[];counts=Counter();sources=Counter()
+    divisions=[];counts=Counter();sources=Counter();assigned=defaultdict(Counter)
     for v in many(forces,0x1d7):
         i=val(v,0x3142,11);counts[i]+=1
-        q=quantities(get(v,0x2f4e));army.update(q)
+        q=quantities(get(v,0x2f4e));army.update(q);assigned[i].update(q)
         mp=[]
         for k in (0x36fb,0x36fc):
             groups=many(get(v,0x36fa,k),0x308)
@@ -131,6 +131,9 @@ def extract(path,tag,game='',lang='zh'):
     add('陆军编制','编制 现役师 作战营数 支援数 作战营构成 支援连构成 编制ID',
         ([val(v,27),counts[i],len(get(v,0x2fa3)),len(get(v,0x2f9c)),battalions(v,0x2fa3),battalions(v,0x2f9c),i] for i,v in builds.items() if counts[i] or val(v,0x289a)==tag))
     add('陆军明细','编制 师名或序号 实员 应有 满编率% 省份 经验原值 装备明细 编制ID',divisions)
+    add('编制装备','编制ID 型号ID 装备代码 型号 实装数量',
+        ([tid,mid,models.get(mid,('',[]))[0],model(mid),round(amount,6)]
+         for tid,gear in assigned.items() for mid,amount in gear.items() if amount))
     add('兵员来源','人员来源国 现役陆军人数 占比%',([k,v,pct(v,sum(sources.values()))] for k,v in sources.most_common()))
     fleets=[];ships=[]
     for fleet in many(forces,0x3b34):
@@ -150,7 +153,7 @@ def extract(path,tag,game='',lang='zh'):
     if start<0:raise ValueError('未识别空军区块')
     stop=b.find(obj(0x2916),start)
     j=b.find(b'\x0f\0\3\0'+tag.encode()+b'\1\0\3\0',start,stop)
-    wings=[]
+    wings=[];wing_models=[]
     if j>=0:
         for group_ in many(group(b,j+11)[0],0x2fd8):
             for v in many(group_,0x2fb5):
@@ -162,7 +165,9 @@ def extract(path,tag,game='',lang='zh'):
                 small=unit in ('$4bd9','$2a1d','$2fa0','scout_plane','maritime_patrol_plane') or unit.startswith('cv_')
                 need=10 if small and n<=10 else 100
                 wings.append([val(v,27) or ref(v),n,need,pct(n,need),val(v,0x283c),val(v,0x2e9a),equipment_list(q),ref(group_),val(v,0x2a02)])
+                wing_models.extend([len(wings)-1,mid,num] for mid,num in q.items() if num)
     add('空军编队','联队 已部署 估算编制 估算满编率% 人力 经验原值 型号明细 编队组ID 所属国',wings)
+    add('联队机型','联队行号 型号ID 已部署',wing_models)
     from industry_data import production,queue_and_bonus
     orgs=production(industry,models,model,mios,add)
     queue_and_bonus(t,industry,game,loc,add)
@@ -177,6 +182,20 @@ def extract(path,tag,game='',lang='zh'):
     add('装备型号',cols,rows)
     for key,kind in [('飞机型号','空军'),('舰艇型号','海军')]:
         add(key,cols,[r for r in rows if r[0]==kind and r[11]!='convoy_1'])
+    from service_data import army_type,ship_type,air_type
+    kinds={r[-1]:r[1] for r in ships if r[1]}
+    index=[]
+    for r in tables['陆军编制'][1]:
+        kind=army_type(unit_keys(get(builds[r[-1]],0x2fa3)),unit_name)
+        index.append(['army',kind,r[0],r[-1],''])
+    for mid in (set(air)|set(navy)|set(stock)|{r[5] for r in tables['生产线'][1]}):
+        code,design=models.get(mid,('',[]))
+        if mid in kinds or (mid not in air and category(code)=='海军' and 'convoy' not in code):
+            kind=kinds.get(mid) or ship_type(code,[m for _,m in get(design,0x3b6b) if isinstance(m,str)])
+            index.append(['navy',kind,model(mid),mid,code])
+        elif mid in air or category(code)=='空军':
+            index.append(['air',air_type(code),model(mid),mid,code])
+    add('军种分类','军种 类型 名称 ID 装备代码',index)
     add('军工机构','机构 规模 资金原值 特质数 特质 关联产线 机构代码 ID',
         ([mios[ref(v)],val(v,0x2f),val(v,0x4ad9),len(many(v,0x38a4)),' · '.join(str(loc(val(a,0x2e8e))) for a in many(v,0x38a4)),orgs[ref(v)],k,ref(v)]
         for k,v in get(industry,0x4ada) if isinstance(v,list) and not k.startswith('DEBUG_')))

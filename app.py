@@ -17,15 +17,12 @@ def home():
 def safe(v):
     return "'"+v if isinstance(v,str) and v.lstrip().startswith(('=','+','-','@','\t','\r')) else v
 
-def export(c,run,kind,tag,stream):
+def record_rows(c,run,kind,tag):
     fields=['run','stamp','tag','kind','code']
     if kind=='sample': fields+=['name','ideology','faction','enemies',*FIELDS]
     elif kind=='dip': fields+=list(DIP)
     else: fields+=['action','option','index','count','requested','raw','data']
-    buf=io.StringIO()
-    w=csv.writer(buf)
-    stream.write(b'\xef\xbb\xbf')
-    w.writerow(fields)
+    yield fields
     sql='SELECT * FROM records WHERE run=? AND '+("kind=?" if kind!='events' else "kind NOT IN ('sample','dip')")
     args=[run]+([kind] if kind!='events' else [])
     if tag: sql+=' AND tag=?'; args+=[tag]
@@ -35,7 +32,14 @@ def export(c,run,kind,tag,stream):
         if kind=='sample':
             from probe import balances
             balances(data)
-        w.writerow([safe(data.get(k)) for k in fields])
+        yield [data.get(k) for k in fields]
+
+def export(c,run,kind,tag,stream):
+    buf=io.StringIO()
+    w=csv.writer(buf)
+    stream.write(b'\xef\xbb\xbf')
+    for values in record_rows(c,run,kind,tag):
+        w.writerow([safe(x) for x in values])
         if buf.tell()>65536:
             stream.write(buf.getvalue().encode()); buf.seek(0); buf.truncate()
     stream.write(buf.getvalue().encode())

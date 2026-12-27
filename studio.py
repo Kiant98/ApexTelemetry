@@ -1,12 +1,12 @@
 """Workspace toolbar, directory setup, multi-save inspector."""
 from i18n import display,choose
-import csv, contextlib, hashlib, json, os, threading, queue, time
+import contextlib, hashlib, json, os, threading, queue, time
 from pathlib import Path
 from PySide6.QtCore import Qt,QTimer,QThread,Signal
 from PySide6.QtWidgets import (QApplication,QDialog,QLabel,QFormLayout,QLineEdit,QVBoxLayout,
  QHBoxLayout,QPushButton,QComboBox,QCheckBox,QTabWidget,QFileDialog,QMessageBox,QProgressBar,
  QHeaderView,QAbstractItemView,QWidget,QDialogButtonBox,QPlainTextEdit)
-from workspaces import Library,Recorder,MAX_RUNS,discover,paths,valid_path,record_paths,read
+from workspaces import Library,Recorder,MAX_RUNS,discover,paths,valid_path,record_paths,read,next_run_number
 from save_reader import cached,compare,METRICS,transaction
 from labels import NAMES,FLAGS
 from local_api import API
@@ -16,9 +16,12 @@ class Feed:
         self.space=opts.lib.space;self.name=opts.lib.meta['name']
         self.opts=opts;self.rev=-1;self.halt=threading.Event();self.commands=queue.Queue()
         self.error='';self.warn='';self.status='准备中';self.active=0;self.count=0;self.saved=0;self.pending=False
+        self.log_stats=None
         self.thread=threading.Thread(target=self.loop,daemon=True);self.thread.start()
     def loop(self):
         rec=None
+        # A reused run number can have the same row counts as the deleted run.
+        generation=time.monotonic_ns()
         try:
             rec=Recorder(self.opts)
             while not self.halt.is_set():
@@ -34,9 +37,10 @@ class Feed:
                 except Exception as e:
                     self.error=str(e);n=0
                 self.active=rec.active;self.saved=rec.saved;self.count=rec.count()
-                self.warn=rec.warning or rec.worker.warn
+                self.log_stats=(rec.logs.state['count'],rec.logs.state['bytes']) if rec.logs and rec.active else None
+                self.warn=(rec.logs.warning if rec.logs else '') or rec.warning or rec.worker.warn
                 self.status=rec.worker.status if rec.active else '浏览历史'
-                self.rev=(rec.worker.revision,self.count,self.active,self.saved,len(rec.backlog))
+                self.rev=(rec.worker.revision,self.count,self.active,self.saved,len(rec.backlog),generation)
                 self.halt.wait(.06 if n>1000 else .55 if rec.active or rec.backlog else 1.2)
         except Exception as e:self.error=str(e)
         finally:
@@ -122,8 +126,8 @@ class Studio:
         msg=QMessageBox(self);msg.setIcon(QMessageBox.Icon.Warning)
         msg.setWindowTitle(title);msg.setTextFormat(Qt.TextFormat.PlainText)
         msg.setText(target+'\n'+str(path))
-        note=choose('永久删除该范围内的记录、转存档、报告和导出文件。游戏原存档不受影响。此操作无法撤销。',
-                    'Permanently delete these records, archived saves, reports and exports. Original game saves are unchanged. This cannot be undone.')
+        note=choose('永久删除该范围内的记录、转存档、游戏日志副本、报告和导出文件。游戏原存档和原日志不受影响。此操作无法撤销。',
+                    'Permanently delete these records, archived saves, log copies, reports and exports. Original game saves and logs are unchanged. This cannot be undone.')
         if workspace and len(self.lib.list())==1:
             note+=choose('\n删除后将创建空白的原版基线工作区。','\nAn empty baseline workspace will be created.')
         msg.setInformativeText(note)
@@ -169,16 +173,21 @@ class Studio:
             d,l=dialog(self,'开始游戏测试')
             from local_api import reader
             with contextlib.closing(reader(self.opts.db)) as c:
-                next_id=c.execute("SELECT max(coalesce(max(id),0)+1,coalesce((SELECT CAST(val AS INTEGER) FROM state WHERE key='next_run'),1)) FROM runs").fetchone()[0]
+                next_id=next_run_number(c,self.lib.path)
             l.addWidget(label(f"{self.lib.meta['name']}   /   第 {next_id} 局",WHITE,17,True))
             note=QLineEdit();note.setPlaceholderText(display('本次测试备注（可选）'));l.addWidget(note)
             auto=QCheckBox(display('连续测试，检测到新开局或读档时自动分局'));auto.setChecked(True);l.addWidget(auto)
+            logs=QCheckBox(choose('自动转存游戏日志（*.log）','Automatically archive game logs (*.log)'))
+            logs.setChecked(True);l.addWidget(logs)
+            hint=label(choose('仅保存测试开始后新增的原始日志。文件 → 打开本局游戏日志。日志可能较大，分享前请检查私人信息。',
+                              'Only new log data is saved. See File → Open run logs. Logs can be large and may contain personal information.'),GRAY,12)
+            hint.setWordWrap(True);l.addWidget(hint)
             msg=label('从现在开始记录新日志，并复制存档目录中新写入的自动存档。建议在开局前开始。若需要跨重启或读档延续同一局，请取消连续分局。',GRAY)
             msg.setWordWrap(True);l.addWidget(msg)
             msg=label('完全不开模组时仍可转存和分析存档，逐日国家快照需要启用 Observer。',AMBER)
             msg.setWordWrap(True);l.addWidget(msg);actions(d,l,'开始记录')
             if not d.exec():return
-            self.runs.setCurrentIndex(0);self.feed.submit('start',note.text(),auto.isChecked())
+            self.runs.setCurrentIndex(0);self.feed.submit('start',note.text(),auto.isChecked(),False,logs.isChecked())
         self.sync_bar()
     def detect(self):
         from app import home
@@ -241,7 +250,7 @@ class Inspector(QDialog):
         self.clear_btn=button('清空列表',self.clear);tools.addWidget(self.clear_btn)
         self.army_btn=button('陆军建设',self.show_forces);tools.addWidget(self.army_btn)
         tools.addStretch()
-        self.csv=button('导出 CSV',lambda:self.export(False));tools.addWidget(self.csv)
+        self.csv=button('导出表格',lambda:self.export(False));tools.addWidget(self.csv)
         self.bundle=button('导出 JSON',lambda:self.export(True));tools.addWidget(self.bundle)
         self.progress=QProgressBar();self.progress.setMaximumHeight(10);self.progress.setTextVisible(False);self.progress.hide();lay.addWidget(self.progress)
         self.files=table(['工作区','局号','日期','玩家','版本及校验码','国家','诊断','文件名'])
@@ -391,10 +400,11 @@ class Inspector(QDialog):
         self.alert.setText(display('  ·  '.join(warns) or '支持 Ctrl / Shift 多选。辖区工业为控制地区内建筑等级合计，非可用工厂。'))
     def export(self,as_json):
         if not self.selected:QMessageBox.information(self,display('导出'),display('请先选择存档。'));return
-        suffix='json' if as_json else 'csv'
-        path,_=QFileDialog.getSaveFileName(self,display('导出所选存档'),str(self.lib.path/'导出'/('存档对比 - '+time.strftime('%Y-%m-%d %H%M%S')+'.'+suffix)),display(f'{suffix.upper()} (*.{suffix})'))
+        from table_export import choose_table,table_writer
+        dest=self.lib.path/'导出'/('存档对比 - '+time.strftime('%Y-%m-%d %H%M%S'))
+        if as_json:path,_=QFileDialog.getSaveFileName(self,display('导出所选存档'),str(dest)+'.json','JSON (*.json)')
+        else:path=choose_table(self,'导出所选存档',dest)
         if not path:return
-        from app import safe
         try:
             if as_json:
                 transaction(path,dict(tag=self.tags.currentData(),metric=self.measure.currentData(),latest=self.latest.isChecked(),
@@ -402,15 +412,15 @@ class Inspector(QDialog):
                     comparison=[dict(name=Path(r['path']).name,space=r['space'],run=r['run'],value=v) for r,v in self.values],
                     saves=[{k:r[k] for k in ('run','space','report')} for r in self.selected]))
             else:
-                with open(path,'w',encoding='utf-8-sig',newline='') as f:
-                    w=csv.writer(f);w.writerow(['工作区','局号','文件','日期','版本','对局标识','国家',*METRICS.values(),'国策','敌对','标志','诊断'])
+                with table_writer(path) as w:
+                    w.writerow(display(['工作区','局号','文件','日期','版本','对局标识','国家',*METRICS.values(),'国策','敌对','标志','诊断']))
                     for r in self.selected:
                         d=r['report']
                         for tag,v in (d['countries'] or {'':{}}).items():
-                            w.writerow([safe(x) for x in (r['space'],r['run'],Path(r['path']).name,d.get('date'),d.get('version'),d.get('campaign'),
-                                tag,*[v.get(k) for k in METRICS],v.get('focus'),' '.join(v.get('hostile',[])),' '.join(v.get('apex',[])),' '.join(d['warnings']))])
+                            w.writerow([r['space'],r['run'],Path(r['path']).name,d.get('date'),d.get('version'),d.get('campaign'),
+                                tag,*[v.get(k) for k in METRICS],v.get('focus'),' '.join(v.get('hostile',[])),' '.join(v.get('apex',[])),' '.join(d['warnings'])])
             self.status.setText(display('导出完成'))
-        except OSError as e:QMessageBox.warning(self,display('导出失败'),display(str(e)))
+        except (OSError,ValueError) as e:QMessageBox.warning(self,display('导出失败'),display(str(e)))
     def done_dialog(self):
         if self.worker and self.worker.isRunning():self.worker.requestInterruption();self.worker.wait()
     def reject(self):

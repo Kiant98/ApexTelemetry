@@ -1,5 +1,5 @@
 """On-demand national archive panels. Never parse a save on the GUI thread."""
-from i18n import display
+from i18n import display,choose
 import contextlib,i18n
 from pathlib import Path
 from functools import lru_cache
@@ -130,6 +130,11 @@ class Panel(QWidget):
         v=QVBoxLayout(self);v.setContentsMargins(0,8,0,0);v.setSpacing(6)
         bar=row(5);v.addLayout(bar)
         self.mode=combo([(k,k) for k in keys]);bar.addWidget(self.mode)
+        self.branch={'陆军编制':'army','特遣舰队':'navy','空军编队':'air'}.get(keys[0])
+        self.pending_analysis=None
+        if self.branch:
+            self.analysis_button=button(choose('分类分析','By type'),self.analyse_units)
+            self.analysis_button.setEnabled(False);bar.addWidget(self.analysis_button)
         self.find=QLineEdit();self.find.setClearButtonEnabled(True);self.find.setPlaceholderText(display('筛选型号、地区、代码…'));bar.addWidget(self.find,1)
         self.depth=combo([(0,'只看大类'),(1,'展开类别'),(2,'展开等级'),(3,'全部展开'),(-1,'平铺表格')]);self.depth.setCurrentIndex(1)
         bar.addWidget(self.depth);self.trend=button('逐档变化',self.history);bar.addWidget(self.trend);bar.addWidget(button('读档',atlas.browse))
@@ -142,6 +147,16 @@ class Panel(QWidget):
         self.mode.currentIndexChanged.connect(self.draw);self.find.textChanged.connect(self.draw);self.depth.currentIndexChanged.connect(self.draw)
         self.depth.setVisible(keys[0]=='装备型号')
         self.grid.cellDoubleClicked.connect(self.detail)
+    def analyse_units(self):
+        if self.atlas.active()!=self:return
+        if not self.data:
+            if self.atlas.worker:self.pending_analysis=self.atlas.pending
+            return
+        from service_view import Breakdown
+        dlg=Breakdown(self)
+        try:dlg.exec()
+        finally:dlg.deleteLater()
+
     def history(self):
         if not self.data:return
         from archive_curve import Timeline,IDENTITY
@@ -162,10 +177,15 @@ class Panel(QWidget):
         text=QPlainTextEdit();text.setReadOnly(True);v.addWidget(text)
         text.setPlainText(display('\n\n'.join(c+'    '+self.grid.item(i,j).text() for j,c in enumerate(self.grid.cols))));dlg.exec()
     def clear(self,msg):
+        if self.branch:self.analysis_button.setEnabled(False)
         self.shown=None;self.data=None;self.summary.setText(display(msg));self.note.clear();self.grid.setRowCount(0);self.tree.clear()
     def present(self,key,d):
         if isinstance(d,str):self.clear(d);self.shown=key;return
         self.shown=key;self.data=d;self.draw()
+        if self.branch:
+            self.analysis_button.setEnabled(True)
+            if self.pending_analysis==key:QTimer.singleShot(0,self,self.analyse_units)
+            self.pending_analysis=None
     def draw(self,*_):
         if not self.data:return
         d=self.data;s=d['summary'];key=self.mode.currentData()

@@ -2,9 +2,11 @@
 
 **钢铁雄心 IV 单机 AI 遥测与分析工具** · Windows x64 · 简体中文 / English · GPL-3.0-only
 
-[下载最新正式版](https://github.com/Kiant98/ApexTelemetry/releases/latest) · [完整功能介绍](Apex%20Telemetry%20v1.5.2%20完整功能介绍.md) · [使用说明](使用说明.md) · [功能与发布说明](功能介绍与发布说明.md) · [本机 AI 接口](AI接口.md) · [English guide](UserGuide.md)
+[下载最新正式版](https://github.com/Kiant98/ApexTelemetry/releases/latest) · [完整功能介绍](Apex%20Telemetry%20v1.5.3%20完整功能介绍.md) · [使用说明](使用说明.md) · [功能与发布说明](功能介绍与发布说明.md) · [本机 AI 接口](AI接口.md) · [English guide](UserGuide.md)
 
 ![这是一个强大的钢铁雄心4模组开发者工具，该工具允许开发者在开启游戏开发者模式下，抓取游戏内的几乎所有数据及变化趋势](intro-zh.svg)
+
+**v1.5.3 正式版**　新增三军分类分析、游戏日志转存和多格式表格导出。修复实验对照 B 指标绘图，删除对局后可复用空缺编号。[查看更新说明](功能介绍与发布说明.md)
 
 ## 安装方式
 
@@ -58,7 +60,7 @@ v1.5.0 实机截图已遮挡国家名称和 TAG。多国对比图中，列表、
 
 ## 完整功能介绍
 
-点击下方章节展开 28 项功能和一套 AI 对照测试示例，也可以[连续阅读全文](Apex%20Telemetry%20v1.5.2%20完整功能介绍.md)。
+点击下方章节展开 28 项功能和一套 AI 对照测试示例，也可以[连续阅读全文](Apex%20Telemetry%20v1.5.3%20完整功能介绍.md)。
 
 <details>
 <summary><strong>一、安装与数据采集</strong>　1–4</summary>
@@ -112,15 +114,17 @@ v1.5.0 实机截图已遮挡国家名称和 TAG。多国对比图中，列表、
 
 ### 6、记录连续测试和独立对局
 
+- 手动开始和连续分局都优先使用最小的空缺编号。已有对局保持原编号，“跟随最新对局”按创建顺序选择。
+
 - 支持手动开始、结束测试，填写单局备注，跟随最新对局或回看历史对局。
 - 连续模式可依据开局、读档日志和可识别的战役标识变化自动分局。希望读档后继续记入同一局时，可关闭连续模式。
 - 重新打开程序可恢复未结束的采集任务。程序关闭期间已被游戏覆盖的日志和存档无法补回。
 
-### 7、自动转存游戏存档
+### 7、自动转存游戏存档和日志
 
 - 监测本地自动存档，等待文件写入稳定后复制到对应工作区和对局，保留原始存档。
 - 按序号和游戏日期命名，便于定位开战前、战役中期或投降前后的存档。
-- 同一对局下分别管理自动存档、存档报告和导出文件，可从菜单直接打开工作区目录。
+- 默认转存测试期间新增的游戏日志。选择对局后，使用“文件 → 打开本局游戏日志”查看原始副本。可在开始测试时取消勾选。
 
 典型目录结构如下。
 
@@ -133,6 +137,7 @@ ApexTelemetry/
    │  ├─ 第 01 局/
    │  │  ├─ 对局信息.json
    │  │  ├─ 自动存档/
+   │  │  ├─ 游戏日志/
    │  │  ├─ 存档报告/
    │  │  └─ 导出/
    │  └─ 第 02 局/
@@ -162,7 +167,7 @@ ApexTelemetry/
 - 可添加、删除、拖动排列列表中的指标列，保存常用布局，也可使用默认、工业、兵力等预设。
 - 支持按一级、二级、三级分类展开查找，或通过指标名称、原生变量名和指标代码搜索。
 - 点击列标题排序，双击具体数值查看该项指标的历史趋势。
-- v1.5.2 的统一指标字典包含 **259 项**，其中有 222 个探针字段、17 个存档专用字段、18 个装备净余缺指标和 2 个历史兼容字段。具体型号、编制和地区等明细另表展示。
+- v1.5.3 的统一指标字典包含 **259 项**，其中有 222 个探针字段、17 个存档专用字段、18 个装备净余缺指标和 2 个历史兼容字段。具体型号、编制和地区等明细另表展示。
 
 ### 11、查看单个国家或全部国家
 
@@ -219,6 +224,7 @@ ApexTelemetry/
 
 ### 16、陆军建设
 
+- 在 **分类分析** 中勾选兵种或具体编制，比较现役师数、人员缺额、满编率和实装数量。双击“编制装备”中的某个型号，查看所选编制配发该型号的数量变化。
 - 查看已部署师总数、各编制现役师数、实有人数、应有人数、人员缺额、人员满编率和满编师数。
 - 支持与首份或上一份存档比较，查看不同编制的新增、减少和满编率变化。可显示尚未部署的师编制。
 - 展开编制明细，查看作战营、支援连、单位人力、战斗宽度、组织度、补给消耗及可读取的基础属性。
@@ -226,6 +232,7 @@ ApexTelemetry/
 
 ### 17、海军建设
 
+- 在 **分类分析** 中多选舰种或型号，分别查看现役舰艇、在建项目、待开工产线、船坞分配和建造进度。每条有船坞或进度的产线只计一个当前项目，可能含改装。
 - 查看舰队、特遣舰队、舰船数量和舰员总量，以及各特遣舰队的舰船构成与所在位置。
 - 查看舰种、舰名或序号、具体型号、舰员实有与应有数量、经验、舰体和模块。海军满编率按舰员人数计算。
 - 从舰船参数查看本地游戏定义中的基础造价、航程、航速、可靠性、探测和武器模块修正等可识别信息。
@@ -233,6 +240,7 @@ ApexTelemetry/
 
 ### 18、空军建设
 
+- 在 **分类分析** 中多选飞机类型或型号，比较已部署数量、库存、涉及联队数和产线。混编联队按联队去重。三军窗口均可点击“读取时段”，按合计、类型或编制和型号查看逐档变化。
 - 查看已部署空军联队数、部署飞机数、估算编制规模、估算满编率及已识别飞机总量。
 - 查看每个联队的名称、飞机数量、人员、经验、所属国家和各型号的混编情况。
 - 按型号查看库存、已部署数量及合计，了解新旧机型的占比与换装进度。
@@ -308,6 +316,7 @@ ApexTelemetry/
 
 ### 26、工作区汇总与跨工作区对比
 
+- 实验对照可同时显示 A、B 或单独显示其中一项。各局趋势支持将每条曲线独立缩放至 0–100，表格保留原值。
 - 可分析一个工作区内的全部对局，或从多个工作区分别选择对局进行对照。
 - 查看各局趋势、各局末值、净变化、工作区日均值、总体标准差区间和每日有效样本数。
 - 使用均值、中位数、最小值、最大值和总体标准差判断某项改动的效果是否稳定，以及结果是否由少数极端对局拉高。
@@ -316,7 +325,7 @@ ApexTelemetry/
 ### 27、复制、导出与本机 AI 工具接入
 
 - 支持一键复制图表、整表、选区、所选行或所选列。拖选后按 Ctrl+C 复制数据，按 Ctrl+Alt+C 可附带表头。
-- 可按所选国家或全部国家导出快照、外交战略值和事件记录。不同分析页面提供 CSV、JSON、图表或 ZIP 报表等导出方式。
+- 可按所选国家或全部国家导出快照、外交战略值和事件记录。右键表格可将选区或整表导出为 Excel（.xlsx）、CSV、TSV 或 JSON。另可保存图表和 ZIP 报表。
 - 提供 **16 个本机只读 HTTP 与 MCP 接口**，覆盖采集状态、对局、指标、国家、历史趋势、外交战略、事件、增量变化、编制、战争、多指标序列、跨局比较、存档目录及国家存档明细。
 - 默认通过本机回环地址提供服务，可在“AI 接口”中启停并复制配置。接入外部 AI 客户端时，请自行管理数据共享范围，妥善保管访问令牌。
 
@@ -360,7 +369,7 @@ When closing the window, choose **Exit the app** or **Run in background**. Selec
 
 Apex Telemetry is a Windows tool for Hearts of Iron IV mod developers. Track changes across countries, production, equipment and armed forces using debug logs, Observer snapshots and archived saves. The game engine determines which data is available.
 
-[Download stable for Windows x64](https://github.com/Kiant98/ApexTelemetry/releases/latest) · [Full feature guide in Chinese](Apex%20Telemetry%20v1.5.2%20完整功能介绍.md) · [User guide](UserGuide.md) · [Release notes](ReleaseNotes.md)
+[Download stable for Windows x64](https://github.com/Kiant98/ApexTelemetry/releases/latest) · [Full feature guide in Chinese](Apex%20Telemetry%20v1.5.3%20完整功能介绍.md) · [User guide](UserGuide.md) · [Release notes](ReleaseNotes.md)
 
 Choose **Setup** for installation or **Portable** for a standalone folder. Use `English.cmd` or **Ctrl+Shift+L** to switch languages. Observer is optional for save analysis. For live snapshots, enable it in a single-player playset and restart HOI4. The installer is unsigned. Check the release SHA-256 file before running it.
 

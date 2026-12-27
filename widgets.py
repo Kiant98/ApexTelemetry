@@ -13,8 +13,8 @@ class Grid(QTableWidget):
         self.setSelectionBehavior(self.SelectionBehavior.SelectItems)
         self.setSelectionMode(self.SelectionMode.ExtendedSelection)
         self.corner=QToolButton(self);self.corner.setText(display('复制'))
-        self.corner.setToolTip(choose('单击复制整表（含表头）。拖选后按 Ctrl+C 复制选区，右键可选行、列或带表头复制。',
-                                     'Click to copy the table with headers. Drag and press Ctrl+C to copy cells. Right-click for rows, columns or headers.'))
+        self.corner.setToolTip(choose('单击复制整表。右键可复制或导出选区和整表（Excel、CSV、TSV、JSON）。',
+                                     'Click to copy. Right-click to copy or export selected cells or the full table (Excel, CSV, TSV, JSON).'))
         self.corner.setStyleSheet('QToolButton {font-size:11px;background:#20655e;color:white;border:0;padding:0;} QToolButton:hover{background:#357969;color:white}')
         self.corner.clicked.connect(lambda:self.copy_data(False));self.verticalHeader().setFixedWidth(39)
         self.corner.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -46,26 +46,68 @@ class Grid(QTableWidget):
             action=menu.addAction(title)
             action.setEnabled(mode=='all' or selected)
             action.triggered.connect(lambda checked=False,m=mode,h=headers:self.copy_data(m!='all',m,h))
+        menu.addSeparator()
+        menu.addAction(choose('导出选区…','Export selection…'),lambda:self.export_table(True)).setEnabled(selected)
+        menu.addAction(choose('导出整表…','Export table…'),lambda:self.export_table(False))
         try:menu.exec(pos)
         finally:menu.deleteLater()
 
-    def copy_data(self,selection=False,mode='cells',headers=False):
-        from app import safe
+    def region(self,selection,mode='cells'):
         rows=range(self.rowCount())
         cols=[self.horizontalHeader().logicalIndex(i) for i in range(self.columnCount())]
         cols=[i for i in cols if not self.isColumnHidden(i)]
         parts=self.selectedRanges() if selection else []
         if selection:
-            if not parts:return
+            if not parts:return [],[],False
             if mode!='columns':rows=self.selected_row_ids()
             if mode!='rows':
                 chosen={i for p in parts for i in range(p.leftColumn(),p.rightColumn()+1)}
                 cols=[i for i in cols if i in chosen]
-            if not rows or not cols:return
+        return rows,cols,selection and mode=='cells' and len(parts)>1
+
+    def export_table(self,selection=False):
+        from table_export import choose_table,table_writer
+        from contract import ROOT
+        import time
+        window=self
+        while window is not None and not hasattr(window,'lib'):window=window.parentWidget()
+        base=window.lib.path if window is not None else ROOT
+        title=choose('导出选区','Export selection') if selection else display('导出表格')
+        path=choose_table(self,title,base/'导出'/(title+' - '+time.strftime('%Y%m%d %H%M%S')))
+        if not path:return
+        try:
+            with table_writer(path) as writer:self.write_table(writer,selection)
+            QMessageBox.information(self,display('导出完成'),path)
+        except (OSError,ValueError) as e:QMessageBox.warning(self,display('导出失败'),str(e))
+
+    def write_table(self,writer,selection=False,prefix=(),metadata=()):
+        rows,cols,sparse=self.region(selection)
+        if not cols or (selection and not rows):raise ValueError(choose('未选择单元格','No selected cells'))
+        headers=[self.horizontalHeaderItem(j).text() if self.horizontalHeaderItem(j) else '' for j in cols]
+        writer.writerow([*prefix,*headers])
+        for i in rows:
+            if self.isRowHidden(i):continue
+            values=list(metadata)
+            for j in cols:
+                item=self.item(i,j)
+                if item is None or (sparse and not item.isSelected()):
+                    values.append(None);continue
+                text=item.text();raw=item.data(Qt.ItemDataRole.UserRole)
+                if isinstance(raw,(int,float)) and re.fullmatch(r'[+-]?[0-9,.]+',text):
+                    values.append(raw)
+                elif re.fullmatch(r'[+-]?(?:0|[1-9]\d*|[1-9]\d{0,2}(?:,\d{3})+)(?:\.\d+)?',text):
+                    number=text.replace(',','')
+                    values.append(float(number) if '.' in number else int(number))
+                else:values.append(text)
+            writer.writerow(values)
+
+    def copy_data(self,selection=False,mode='cells',headers=False):
+        from app import safe
+        rows,cols,sparse=self.region(selection,mode)
+        if not rows or not cols:return
         buf=io.StringIO();w=csv.writer(buf,delimiter='\t',lineterminator='\n')
         if not selection or headers:
             w.writerow([safe(self.horizontalHeaderItem(i).text()) if self.horizontalHeaderItem(i) else '' for i in cols])
-        sparse=selection and mode=='cells' and len(parts)>1
         def value(r,i):
             if sparse and not self.selectionModel().isSelected(self.model().index(r,i)):return ''
             item=self.item(r,i)
