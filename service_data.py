@@ -42,7 +42,7 @@ def air_type(code):
     return '其他飞机'
 
 METRICS={
-    'army':['现役师','实员','应有','人员缺额','人员满编率%','作战营数','支援连数','实装数量','实装型号数'],
+    'army':['现役师','实员','应有','人员缺额','人员满编率%','陆军师齐装率（估算）%','有效实装','估算应配','作战营数','支援连数','实装数量','实装型号数'],
     'navy':['现役舰艇','在建项目','待开工','船坞分配','日投入IC','已投入IC','需求IC','建造进度%','舰员','应有舰员','舰员满编率%'],
     'air':['飞机总数','已部署','库存','涉及联队数','分配军工','日产IC','日产量估算'],
 }
@@ -75,6 +75,9 @@ def observations(data,branch):
             stats={'现役师':len(units),'实员':sum_field(units,2),'应有':sum_field(units,3),
                    '作战营数':spec[2]*len(units),'支援连数':spec[3]*len(units),
                    '实装数量':round(sum(gear[mid].values()),6)}
+            cols=t['陆军明细'][0]
+            for name in ('有效实装','估算应配'):
+                stats[name]=sum_field(units,cols.index(name)) if name in cols else None
         elif branch=='navy':
             started=[r for r in queue if (r[1] or 0)>0 or (r[10] or 0)>0]
             stats={'现役舰艇':len(units),'在建项目':len(started),'待开工':len(queue)-len(started),
@@ -98,6 +101,7 @@ def aggregate(items,branch):
     if branch=='army':
         a,b=totals['实员'],totals['应有']
         totals['人员满编率%']=pct(a,b)
+        totals['陆军师齐装率（估算）%']=pct(totals['有效实装'],totals['估算应配'])
         totals['人员缺额']=b-a if None not in (a,b) else None
         totals['实装型号数']=len({mid for r in items for mid in r['gear']})
     elif branch=='navy':

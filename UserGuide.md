@@ -1,4 +1,4 @@
-# Apex Telemetry v1.5.3
+# Apex Telemetry v1.5.4
 
 ## Closing the window
 
@@ -16,6 +16,12 @@ Select a run and choose **File → Open run logs**. The status line shows the fi
 
 Background recording continues to archive logs. Fully exiting pauses capture. Restarting resumes from saved positions if the data still exists. Logs overwritten between reads cannot be recovered. Low disk space pauses copying with a warning. Check for personal information before sharing logs. Removing a run deletes its copies and leaves game originals intact.
 
+## Division equipment fill
+
+In Army, use the summary card or select **Division equipment fill** in Trends. The probe divides issued equipment capped at each recorded category’s requirement by total required pieces. Stockpiles do not count. The save estimate uses local unit definitions and caps equipment separately per division and type. Mods can alter requirements. A dash means insufficient data. The two sources have separate trend lines.
+
+Double-click a template’s estimated fill to chart it. For older archives, open **By type** and load a period. Export the chart data to get percentages by date and source.
+
 ## Compare types, templates and models
 
 Select a country and a save. Open **By type** on the army, navy or air force page. Check several types or expand a type to select individual templates or models. Search by name or ID and click **Matches** to select only the matching entries.
@@ -25,6 +31,14 @@ Select a country and a save. Open **By type** on the army, navy or air force pag
 - Air force totals include deployed aircraft and stock. A mixed wing counts once in the selection total.
 
 Load a period to chart the selection total or separate lines by type, template or model. Blank dates use all archives in the run. The summary still refers to the selected save. External saves are analyzed individually.
+
+## Workspace means
+
+In **Compare experiments**, choose **Select groups** or check runs individually. Select your data source, country, dates and metrics, then generate the analysis and open **Workspace means**. The period mean averages each run’s valid daily values first. Every valid run then has equal weight. Runs with daily values [10, 20, 30] and [100] yield a workspace mean of 60.
+
+**Mean curves** opens by default. Each workspace has its own color. Solid lines show A and dashed lines show B. Hover to compare values and valid run counts for the same game date. **Daily** averages runs with observations on that day. **Monthly** averages the selected days within each run first, then gives each run equal weight within the month. **Shared months only** requires each run to have a value in the same month, even if sampling days differ.
+
+Switch to **Summary bars** for period means, mean final values or mean net changes. A change requires at least two dates. **Shared dates only** retains dates present in every selected run separately for A and B. Missing values do not count as zero. Choose a baseline to chart differences or relative changes. Relative change divides the difference by the absolute baseline mean and multiplies by 100. A zero or missing baseline leaves relative change blank. Export the table or use full JSON for the settings and rows in `workspace_means`.
 
 In **Compare experiments**, choose A and B and regenerate the analysis. Display both metrics or isolate either one. Trend lines use solid strokes for A and dashes for B. **Scale 0–100** scales each line independently and puts constants at 50. Tables retain original values. Only scatter points and correlations require same-day pairs.
 
@@ -63,7 +77,7 @@ Choose one of the two installation methods below.
 
 Visit the [Apex Telemetry open-source project](https://github.com/Kiant98/ApexTelemetry) and follow its instructions to download the installer from [the latest stable release](https://github.com/Kiant98/ApexTelemetry/releases/latest). Select **Observer** during setup, then enable **Apex Telemetry - Observer** in the launcher. **No Workshop subscription is required.**
 
-## Using v1.5.3
+## Using v1.5.4
 
 Start recording before launching the game. Allow at least one game week for data. Regular weekly snapshots were verified without `-debug` on 1.20.2.1. Debug mode provides additional logs.
 
@@ -71,8 +85,10 @@ After recording stops, use File or Delete to remove a run or workspace. Check th
 
 Add the MCP configuration to each client separately. AI access shows simultaneous sessions, last activity and call counts, refreshed every three seconds or on demand. Heartbeats are sent every 20 seconds. MCP sessions expire after 75 seconds of inactivity. HTTP entries show successful calls within five minutes. Client names are self-reported. The local Observer installation instructions below apply to the standalone distribution.
 
+Under **Edit → AI API**, leave **Start the API automatically after a restart or update** checked. Choose **Run in background** to keep access uninterrupted. Exiting pauses the API. After a restart or an update in the same folder, running MCP clients reconnect automatically. HTTP clients reappear on their next successful request. Stopping the API manually also disables automatic startup. The application remembers the last working fixed port. Reload an older MCP adapter once in your AI client to enable fast reconnection.
 
-[Full feature guide in Chinese](Apex%20Telemetry%20v1.5.3%20完整功能介绍.md) · [GitHub Releases](https://github.com/Kiant98/ApexTelemetry/releases)
+
+[Full feature guide in Chinese](Apex%20Telemetry%20v1.5.4%20完整功能介绍.md) · [GitHub Releases](https://github.com/Kiant98/ApexTelemetry/releases)
 
 ## First run
 

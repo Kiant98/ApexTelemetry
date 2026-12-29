@@ -5,7 +5,7 @@ from collections import defaultdict
 from app import safe
 from i18n import display
 from local_api import reader
-from probe import FIELDS,DIP,SAVE_KEYS
+from probe import FIELDS,DIP,SAVE_KEYS,balances
 from labels import NAMES
 from analysis_core import desc
 
@@ -38,7 +38,7 @@ def bundle(dest,groups,params,stop=lambda:False):
                                 AND t.tag=x.tag AND t.run=? WHERE x.rn=1 ORDER BY t.tag"""
                             n=0
                             for tag,date,data,code in c.execute(sql,[run,*bounds,run]):
-                                v=json.loads(data);n+=1
+                                v=balances(json.loads(data));n+=1
                                 add([ws,run,tag,v.get('name') or NAMES.get(tag,''),date,'save' if archive else code,*[v.get(k) for k in fields]])
                                 for k in fields:
                                     if v.get(k) is not None:stats[ws,tag,k].append((date,v[k]))

@@ -7,7 +7,8 @@ from probe import FIELDS,CATEGORIES,SAVE_KEYS
 ROLE=Qt.ItemDataRole.UserRole
 
 def family(k):
-    if k in ('all','strength','people','full'):return ('部队概况',)
+    if k in ('all','strength','people','full','equipment_rate'):return ('部队概况',)
+    if k.startswith('q:'):return ('各编制','陆军师齐装率')
     if k.startswith('c:'):return ('各编制','部队数量')
     if k.startswith('f:'):return ('各编制','人员满编率')
     if k.startswith('e:'):return ('装备保障',*CATEGORIES.get(k[2:],('','其他'))[1:2])

@@ -1,14 +1,13 @@
-# Apex Telemetry v1.5.3
+# Apex Telemetry v1.5.4
 
-## What's new in v1.5.3
+## Stable release · 2026-12-29 · Changes since v1.5.3
 
-- **Service analysis**　Open By type to compare division templates, personnel strength and issued equipment. Select ship types or models to inspect active ships, projects underway and queued lines. Compare aircraft deployments, stock and unique wings across models. Load a period to chart changes across saves.
-- **Experiment comparison**　Restored metric B in charts and summaries. View both metrics together or separately. Scale each trend to 0–100 while keeping raw table values.
-- **Table exports**　Right-click a table to export all visible data or a selection to Excel (.xlsx), CSV, TSV or JSON.
-- **Game logs**　New runs archive newly written game logs by default. Opt out when starting a test. Open the run’s logs from File and review them for private data before sharing.
-- **Run numbering**　New runs reuse the lowest available number. Existing runs keep their numbers. Follow latest uses creation order.
+- **Workspace means**　Compare daily or monthly mean curves across workspaces. Each valid run has equal weight. Hover to see values and run counts. Compare A and B, filter shared dates or months and plot differences from a baseline. Summary bars show period means, mean final values or mean changes.
+- **AI connections**　Remember API startup preferences and fixed ports. Running MCP clients reconnect when the desktop app reopens in the same folder. HTTP clients reappear on the next authenticated request. Closing the app completely pauses access.
+- **Exports**　Game months such as 1936.10 retain their trailing zero in exported tables.
+- **Division equipment fill**　Inspect national, unit type, template and division coverage. Track changes, export results or query the local API. Probe values use national equipment categories. Save estimates use local unit definitions for each division and appear separately.
 
-**Upgrade**　Use File → Exit, disconnect MCP clients and install in the current folder. Workspaces, runs, archived saves and settings are preserved. Only the probe version label changed. The v1.5.2 probe remains compatible. Skip Observer if you use the Workshop probe.
+The v1.5.3 probe remains compatible. Existing workspaces and runs are preserved.
 
 ## Closing the window
 
@@ -28,7 +27,7 @@ Choose one of the two installation methods below.
 
 Visit the [Apex Telemetry open-source project](https://github.com/Kiant98/ApexTelemetry) and follow its instructions to download the installer from [the latest stable release](https://github.com/Kiant98/ApexTelemetry/releases/latest). Select **Observer** during setup, then enable **Apex Telemetry - Observer** in the launcher. **No Workshop subscription is required.**
 
-## Using v1.5.3
+## Using v1.5.4
 
 Start recording before launching the game. Allow at least one game week for data. Regular weekly snapshots were verified without `-debug` on 1.20.2.1. Debug mode provides additional logs.
 
@@ -41,7 +40,7 @@ Add the MCP configuration to each client separately. AI access shows simultaneou
 
 A local desktop application for single-player observers and mod developers. Archive playthroughs, compare countries and factions, and investigate shifts in industry, equipment, manpower and deployed forces. Each workspace holds up to 20 runs.
 
-[Full feature guide in Chinese](Apex%20Telemetry%20v1.5.3%20完整功能介绍.md) · [GitHub Releases](https://github.com/Kiant98/ApexTelemetry/releases)
+[Full feature guide in Chinese](Apex%20Telemetry%20v1.5.4%20完整功能介绍.md) · [GitHub Releases](https://github.com/Kiant98/ApexTelemetry/releases)
 
 ## Changes
 

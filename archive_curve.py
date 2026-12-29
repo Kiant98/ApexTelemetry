@@ -9,6 +9,7 @@ from atlas import grid,fill,cached
 from graphs import Plot,number
 from analysis_core import date_key
 from save_reader import transaction
+from army_equipment import definition_key
 
 IDENTITY={'装备型号':[-1],'飞机型号':[-1],'舰艇型号':[-1],'建筑汇总':[0],
           '建筑分布':[0,1,3],'受损建筑':[0,1,3],'地区人口':[0],'人口汇总':[0],'学说':[0,-1],
@@ -16,11 +17,11 @@ IDENTITY={'装备型号':[-1],'飞机型号':[-1],'舰艇型号':[-1],'建筑汇
           '生产线':[-1,5,6],'型号汇总':[-1],'类别汇总':[0],'建造队列':[-1,0,1],'建筑速度':[0]}
 SERIES={'wings':'联队数','planes':'部署飞机','aircraft':'飞机总数','air_fill':'估算满编率%',
         'fleets':'舰队数','tasks':'特遣舰队数','ships':'舰船数','crew':'舰员','navy_fill':'舰员满编率%',
-        'divisions':'现役师数'}
+        'divisions':'现役师数','army_equipment':'全国陆军师齐装率（估算）%'}
 
 def snapshot(path,tag,game,folder):
     st=path.stat()
-    key=hashlib.sha256(repr((str(path),st.st_size,st.st_mtime_ns,game,tag,10,i18n.LANG)).encode()).hexdigest()
+    key=hashlib.sha256(repr((str(path),st.st_size,st.st_mtime_ns,game,tag,11,i18n.LANG,definition_key(game))).encode()).hexdigest()
     dest=folder/(key+'.json')
     if dest.is_file():
         try:return json.loads(dest.read_text(encoding='utf8'))

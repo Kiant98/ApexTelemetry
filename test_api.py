@@ -1,11 +1,13 @@
 """End-to-end HTTP and stdio tests against a disposable database."""
-import http.client, tempfile, unittest, json, sys, subprocess
+import http.client, tempfile, unittest, json, sys, subprocess, time
+from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import patch
 from pathlib import Path
 from contract import OPS, ROOT
 from collector import Collector
 from test_telemetry import lines
 from local_api import API
-from bridge import call
+from bridge import call, Session
 
 class TestAPI(unittest.TestCase):
     def setUp(self):
@@ -54,8 +56,6 @@ class TestAPI(unittest.TestCase):
         self.assertEqual([x['id'] for x in tail['items']],[2,3])
         self.assertFalse(tail['has_more'])
     def test_multiple_clients(self):
-        from bridge import Session
-        from concurrent.futures import ThreadPoolExecutor
         clients=[Session(self.api.port,self.api.keyfile) for _ in range(3)]
         try:
             for s,name in zip(clients,['客户端','Tool B','Tool B']):s.start({'clientInfo':{'name':name}})
@@ -75,6 +75,55 @@ class TestAPI(unittest.TestCase):
         self.assertEqual(self.api.clients()[0]['transport'],'HTTP')
         for row in self.api.server.clients.entries.values():row['seen']-=301
         self.assertFalse(self.api.clients())
+    def wait_sessions(self,n):
+        deadline=time.monotonic()+4
+        while len(self.api.clients())!=n and time.monotonic()<deadline:time.sleep(.03)
+        self.assertEqual(len(self.api.clients()),n)
+        return {r['session'] for r in self.api.clients()}
+    def client(self,name):
+        s=Session(self.api.port,self.api.keyfile)
+        self.addCleanup(s.close)
+        s.start({'clientInfo':{'name':name}})
+        return s
+    def test_live_sessions_survive_replacement(self):
+        key=self.api.server.key
+        a=self.client('A')
+        b=self.client('B')
+        sessions=self.wait_sessions(2)
+        self.api.stop()
+        self.api=API(self.worker.db,lambda:{},self.api.port,self.api.keyfile)
+        self.api.start()
+        self.assertEqual(self.api.server.key,key)
+        self.assertEqual(self.wait_sessions(2),sessions)
+        self.assertEqual(a.request('countries',{})['total'],2)
+        self.assertEqual(b.request('countries',{})['total'],2)
+        self.assertEqual(len(self.api.clients()),2)
+    def test_offline_start_and_brief_gap(self):
+        self.api.stop()
+        s=self.client('early')
+        with patch('bridge.call') as send:
+            with self.assertRaises(ConnectionError):s.request('status',{},grace=.06)
+            send.assert_not_called()
+        self.api.start()
+        self.wait_sessions(1)
+        self.api.stop()
+        with ThreadPoolExecutor(1) as pool:
+            future=pool.submit(s.request,'countries',{})
+            time.sleep(.35)
+            self.assertFalse(future.done())
+            self.api.start()
+            self.assertEqual(future.result(timeout=3)['total'],2)
+        self.assertEqual(self.api.clients()[0]['calls'],1)
+    def test_token_errors_do_not_replay(self):
+        s=Session(self.api.port,self.api.keyfile)
+        self.api.keyfile.write_text('x'*40,encoding='ascii')
+        with patch('bridge.call',wraps=call) as request:
+            with self.assertRaisesRegex(ValueError,'Bearer'):s.request('countries',{})
+            self.assertEqual(request.call_count,1)
+        self.assertEqual(self.api.clients(),[])
+        self.api.stop()
+        self.api.start()
+        self.assertEqual(s.request('countries',{})['total'],2)
     def test_stdio(self):
         reqs=[('initialize',{'protocolVersion':'2025-11-25'}),('notifications/initialized',{}),
               ('tools/list',{}),('tools/call',{'name':'apex_country','arguments':{'tag':'GER'}}),

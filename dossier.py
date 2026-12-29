@@ -112,6 +112,10 @@ def extract(path,tag,game='',lang='zh'):
         return val(v,key,0x38e1) or '#'+str(val(v,key,0x38e3) or ref(v) or '—')
     army=Counter();navy=Counter();air=Counter()
     builds={ref(v):v for v in many(templates,0x2f50)}
+    from army_equipment import requirements,template_need,division_coverage
+    unit_needs=requirements(game)
+    codes={mid:k for mid,(k,_) in models.items()}
+    needs={};coverage=defaultdict(list)
     forces=get(t,0x2faa)
     divisions=[];counts=Counter();sources=Counter();assigned=defaultdict(Counter)
     for v in many(forces,0x1d7):
@@ -123,14 +127,22 @@ def extract(path,tag,game='',lang='zh'):
             mp.append(sum(val(a,0x308) or 0 for a in groups) if groups else None)
             if k==0x36fb:
                 for a in groups:sources[val(a,0x2a02) or '未知']+=val(a,0x308) or 0
-        divisions.append([val(builds.get(i),27),display(v,0x3904),*mp,pct(*mp),val(v,0x286d),val(v,0x2e9a),equipment_list(q),i])
+        if i not in needs:needs[i]=template_need(builds.get(i),unit_needs)
+        pair=division_coverage(q,codes,needs[i]) if isinstance(child(v,'$2f4e'),list) else None
+        coverage[i].append(pair)
+        ready,required=pair or (None,None)
+        divisions.append([val(builds.get(i),27),display(v,0x3904),*mp,pct(*mp),pct(ready,required),
+                          ready,required,val(v,0x286d),val(v,0x2e9a),equipment_list(q),i])
+    def equipped(pairs):
+        if not pairs or None in pairs:return None
+        return pct(sum(a for a,b in pairs),sum(b for a,b in pairs))
     from design_data import unit_keys,unit_label
     def unit_name(k):return unit_label(k,names,lang)
     def battalions(v,k):
         return ' · '.join(f'{unit_name(a)} × {n}' for a,n in Counter(unit_keys(get(v,k))).items())
-    add('陆军编制','编制 现役师 作战营数 支援数 作战营构成 支援连构成 编制ID',
-        ([val(v,27),counts[i],len(get(v,0x2fa3)),len(get(v,0x2f9c)),battalions(v,0x2fa3),battalions(v,0x2f9c),i] for i,v in builds.items() if counts[i] or val(v,0x289a)==tag))
-    add('陆军明细','编制 师名或序号 实员 应有 满编率% 省份 经验原值 装备明细 编制ID',divisions)
+    add('陆军编制','编制 现役师 作战营数 支援数 作战营构成 支援连构成 陆军师齐装率（估算）% 编制ID',
+        ([val(v,27),counts[i],len(get(v,0x2fa3)),len(get(v,0x2f9c)),battalions(v,0x2fa3),battalions(v,0x2f9c),equipped(coverage[i]),i] for i,v in builds.items() if counts[i] or val(v,0x289a)==tag))
+    add('陆军明细','编制 师名或序号 实员 应有 人员满编率% 陆军师齐装率（估算）% 有效实装 估算应配 省份 经验原值 装备明细 编制ID',divisions)
     add('编制装备','编制ID 型号ID 装备代码 型号 实装数量',
         ([tid,mid,models.get(mid,('',[]))[0],model(mid),round(amount,6)]
          for tid,gear in assigned.items() for mid,amount in gear.items() if amount))
@@ -221,7 +233,7 @@ def extract(path,tag,game='',lang='zh'):
         summary=dict(wings=len(wings),planes=planes,plane_need=target,air_fill=pct(planes,target),
         aircraft=round(sum(x[6] for x in tables['飞机型号'][1]),6),fleets=len(many(forces,0x3b34)),
         tasks=len(fleets),ships=len(ships),crew=people,crew_need=required,navy_fill=pct(people,required),
-        divisions=len(divisions),map_loaded=bool(locations)))
+        divisions=len(divisions),army_equipment=equipped([p for pairs in coverage.values() for p in pairs]),map_loaded=bool(locations)))
 
 def infrastructure(t,states,prov,tag,tables,add,locations,loc):
     cores={v for _,v in get(t,0x3361)}

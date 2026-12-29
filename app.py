@@ -5,7 +5,7 @@ from pathlib import Path
 from collector import Collector
 from probe import FIELDS, DIP, TARGETS, install
 
-from contract import ROOT
+from contract import ROOT, PORT
 
 def home():
     docs=Path.home()/'Documents'
@@ -51,11 +51,17 @@ def restore_probe(a,probe):
         if 'AXT1 S' in body: a.interval=period
         if 'AXT1 D' in body: a.diplomacy=period
 
+def api_options(opts,cfg):
+    if opts.port is None:
+        saved=cfg.get('api_port')
+        opts.port=saved if type(saved) is int and 1<=saved<=65535 else PORT
+    opts.no_api=opts.no_api or not cfg.get('api_autostart',True)
+
 def main():
     p=argparse.ArgumentParser()
     p.add_argument('--logs',type=Path,default=home()/'logs')
     p.add_argument('--db',type=Path,default=ROOT/'data'/'apex.sqlite3')
-    p.add_argument('--port',type=int,default=18764)
+    p.add_argument('--port',type=int)
     p.add_argument('--no-api',action='store_true')
     p.add_argument('--lang',choices=('zh','en'))
     p.add_argument('--configure',action='store_true')
@@ -112,6 +118,7 @@ def main():
         if a.configure:
             if a.install:install(a.mod_dir,a.targets,a.interval if probe.exists() else 'weekly',a.diplomacy)
             return 0
+        api_options(a,lib.cfg)
         window=Window(a,export)
         application.main_window=window
         window.show()

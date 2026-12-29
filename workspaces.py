@@ -389,7 +389,7 @@ class Recorder:
                 root=self.folder/f'第 {run:02} 局'
                 try:
                     src=root/'自动存档'/Path(name).name
-                    report=cached(src,root/'存档报告'/(src.stem+'.json'))
+                    report=cached(src,root/'存档报告'/(src.stem+'.json'),self.opts.lib.cfg['paths'].get('game',''))
                     with self.c:index_save(self.c,run,aid,report)
                 except Exception as ex:self.warning='旧存档编制索引未更新 · '+str(ex)
             return 0
@@ -450,7 +450,7 @@ class Recorder:
                 self.put('recording',self.session)
             self.saved+=1
             try:
-                report=cached(dest,root/'存档报告'/(dest.stem+'.json'))
+                report=cached(dest,root/'存档报告'/(dest.stem+'.json'),self.opts.lib.cfg['paths'].get('game',''))
                 with self.c:index_save(self.c,self.active,aid,report)
                 self.warning='；'.join(report.get('warnings',[]))
             except Exception as e:self.warning='已转存，解析失败 · '+str(e)

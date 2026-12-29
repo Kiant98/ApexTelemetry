@@ -102,7 +102,11 @@ for raw,key in SAVE_KEYS.items():
 NET_KEYS=[k[:-5] for k in FIELDS if k.endswith('_NEED') and k[:-5]+'_USED' in FIELDS and k[:-5] in FIELDS]
 for key in NET_KEYS:
     FIELDS[key+'_NET']=('装备',FIELDS[key][1][:-2]+'余缺',None)
+FIELDS['ARMY_EQUIP_RATE']=('军力与目标','陆军师齐装率%',None)
 def balances(d):
+    from army_equipment import probe_coverage
+    pair=probe_coverage(d,NET_KEYS)
+    if pair:d['ARMY_EQUIP_RATE']=pair[0]/pair[1]
     for k in NET_KEYS:
         stock,used,need=d.get(k),d.get(k+'_USED'),d.get(k+'_NEED')
         if None not in (stock,used,need):d[k+'_NET']=round(stock+used-need,8)
@@ -113,7 +117,7 @@ DIP = dict(prepare_for_war='备战',declare_war='宣战',conquer='征服',invade
            support='支持',send_volunteers_desire='志愿军')
 TARGETS = 'GER SOV ENG USA JAP ITA FRA CHI'
 NAME = 'apex_telemetry'
-DESCRIPTOR = '''version="1.5.3"
+DESCRIPTOR = '''version="1.5.4"
 tags={ "Utilities" }
 name="Apex Telemetry - Observer"
 supported_version="1.20.*"
@@ -160,7 +164,7 @@ def make_probe(targets=TARGETS, interval='daily', diplomacy='weekly'):
     if rel:
         hooks.setdefault(diplomacy,[]).extend(['if = { limit = { is_ai = yes }']+['    '+x for x in rel]+['}'])
     # on_daily/weekly/monthly already execute at country scope. No world loop.
-    out=['# Apex Telemetry 1.5.3 | country scope | observer only','on_actions = {']
+    out=['# Apex Telemetry 1.5.4 | country scope | observer only','on_actions = {']
     for hook,code in [('on_declare_war','DECLARE'),('on_war_relation_added','JOIN'),('on_capitulation','CAPITULATE'),('on_peaceconference_ended','CONFERENCE')]:
         target='' if code=='CONFERENCE' else ' TO=[From.GetTag]'
         out.append(f'    {hook} = {{ effect = {{ log = "AXT1 W TAG=[Root.GetTag] ACTION={code}{target} |END" }} }}')

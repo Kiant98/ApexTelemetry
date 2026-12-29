@@ -137,7 +137,7 @@ class Studio:
         if msg.clickedButton()!=confirm or self.feed.pending or self.feed.active:return
         self.switch(lambda:self.lib.remove(ident,run))
     def switch(self,mutation=None):
-        self.timer.stop();up=bool(self.api.server)
+        self.timer.stop();up=self.api_wanted
         self.api.stop();self.feed.stop();self.atlas.stop();self.relations.stop()
         error=None
         if mutation:
@@ -227,10 +227,11 @@ class Scan(QThread):
     row=Signal(object)
     def __init__(self,items,parent):
         super().__init__(parent);self.items=items
+        self.game=getattr(parent,'win',parent).lib.cfg['paths'].get('game','')
     def run(self):
         for i,item in enumerate(self.items,1):
             if self.isInterruptionRequested():break
-            try:item['report']=cached(item['path'],item['cache'])
+            try:item['report']=cached(item['path'],item['cache'],self.game)
             except Exception as e:item['report']={'warnings':[str(e)],'countries':{}}
             self.row.emit(item);self.progress.emit(i,Path(item['path']).name)
 
@@ -361,7 +362,7 @@ class Inspector(QDialog):
         r=self.order[i];d=r['report'];countries=d['countries']
         self.detail.setSortingEnabled(False);self.detail.setRowCount(len(countries))
         for n,(t,data) in enumerate(sorted(countries.items(),key=lambda p:-(p[1].get('DIV') or 0))):
-            vals=[t+' '+NAMES.get(t,''),*[data.get(k) for k in METRICS],data.get('focus') or '—',
+            vals=[t+' '+NAMES.get(t,''),*[fmt(k,data.get(k)) if k=='ARMY_EQUIP_RATE' else data.get(k) for k in METRICS],data.get('focus') or '—',
                   ' '.join(data.get('hostile',[])) or '—',' · '.join(FLAGS.get(s,s) for s in data.get('apex',[])) or '—']
             for j,v in enumerate(vals):
                 item=cell('—' if v is None else v,MINT if not j else WHITE)
@@ -383,10 +384,12 @@ class Inspector(QDialog):
         self.values,self.stats_data,missing=compare(self.selected,tag,k,self.latest.isChecked())
         self.stats.setRowCount(len(self.stats_data));self.comparison.setRowCount(len(self.values))
         for i,vals in enumerate(self.stats_data):
-            for j,v in enumerate(vals):self.stats.setItem(i,j,cell(fmt('',v) if j else v,MINT if j==2 else WHITE,j>0))
+            for j,v in enumerate(vals):self.stats.setItem(i,j,cell(fmt(k if j>1 and k=='ARMY_EQUIP_RATE' else '',v) if j else v,MINT if j==2 else WHITE,j>0))
         first=next((v for r,v in self.values if v is not None),None)
         for i,(r,v) in enumerate(self.values):
-            vals=[r['space'],r['run'] or '外部',r['report'].get('date','—'),tag,METRICS[k],fmt('',v),f'{v-first:+,.2f}' if v is not None else '—']
+            diff=f'{v-first:+,.2f}' if v is not None else '—'
+            if k=='ARMY_EQUIP_RATE' and v is not None:diff=f'{100*(v-first):+.2f} '+display('百分点')
+            vals=[r['space'],r['run'] or '外部',r['report'].get('date','—'),tag,METRICS[k],fmt(k if k=='ARMY_EQUIP_RATE' else '',v),diff]
             for j,value in enumerate(vals):self.comparison.setItem(i,j,cell(value,MINT if j==5 else WHITE))
         self.status.setText(display(f'选中 {len(self.selected)} 份 · 有效 {len(self.values)-missing} 份'))
         warns=[]

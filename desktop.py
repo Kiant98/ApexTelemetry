@@ -6,11 +6,11 @@ from PySide6.QtCore import Qt,QTimer,QPointF,QRectF,QSize
 from PySide6.QtGui import QColor,QFont,QIcon,QPixmap,QPainter,QPen,QPainterPath,QLinearGradient,QPalette
 from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBoxLayout,QGridLayout,
  QFrame,QLabel,QPushButton,QLineEdit,QComboBox,QTabWidget,QTableWidget,QTableWidgetItem,QHeaderView,
- QDialog,QMessageBox,QFileDialog,QMenu,QPlainTextEdit,QScrollArea,QAbstractItemView,QSplitter,QSizePolicy)
+ QDialog,QMessageBox,QFileDialog,QMenu,QPlainTextEdit,QScrollArea,QAbstractItemView,QSplitter,QSizePolicy,QCheckBox)
 from collector import Collector,dashboard,detail
 from probe import FIELDS,DIP,install
 from local_api import API, reader
-from contract import VERSION,ROOT,PREFIX,mcp_config
+from contract import VERSION,ROOT,PREFIX,PORT,mcp_config
 from labels import FLAGS,NAMES,BUILDS
 
 MINT='#62e3c1'; GRAY='#96acbc'; AMBER='#f1c382'; WHITE='#e9f1f7'
@@ -306,12 +306,13 @@ class Window(QMainWindow,Studio):
         self.api_state=label('',MINT,12);bottom.addWidget(self.api_state)
         from menus import build
         build(self,menu)
-        if not opts.no_api:self.switch_api(True)
-        else:self.api_state.setText(display('本机接口已关闭'))
+        self.switch_api(not opts.no_api)
         self.timer=QTimer(self);self.timer.timeout.connect(self.poll);self.timer.start(1000);QTimer.singleShot(100,self.poll)
 
     def poll(self):
         if self.stopped:return
+        if self.api_retry and time.monotonic()>=self.api_retry:
+            self.switch_api(True,self.api_attempt+1)
         if self.api.server:self.show_clients_count()
         rev=self.feed.rev
         self.sync_bar()
@@ -544,11 +545,29 @@ class Window(QMainWindow,Studio):
             except Exception as e: QMessageBox.warning(dlg,display('无法安装'),display(str(e)))
         optsbar=row();optsbar.addStretch();optsbar.addWidget(button('取消',dlg.reject));optsbar.addWidget(button('安装或更新采集模组',save));lay.addLayout(optsbar)
         dlg.exec()
-    def switch_api(self,enabled):
+    def save_api_settings(self,**changes):
+        from i18n import choose
+        previous=self.lib.cfg.copy()
+        self.lib.cfg.update(changes)
+        try:self.lib.store()
+        except OSError as e:
+            self.lib.cfg.clear();self.lib.cfg.update(previous)
+            QMessageBox.warning(self,'Apex Telemetry',choose('无法保存 AI 接口设置','Cannot save API settings')+'\n'+str(e))
+    def switch_api(self,enabled,attempt=0):
+        self.api_wanted=enabled
+        self.api_attempt=attempt
+        self.api_retry=None
         self.api_error=''
+        self.api_state.setToolTip('')
         if enabled:
             try:self.api.start()
-            except (OSError,ValueError,OverflowError) as e:self.api_error=str(e)
+            except (OSError,ValueError,OverflowError) as e:
+                self.api_error=str(e)
+                if isinstance(e,OSError) and attempt<4:
+                    self.api_retry=time.monotonic()+2**(attempt+1)
+            else:
+                if self.opts.port and self.lib.cfg.get('api_port',PORT)!=self.api.port:
+                    self.save_api_settings(api_port=self.api.port)
         else:self.api.stop()
         self.api_state.setText(display(f'●   AI 接口   127.0.0.1:{self.api.port}' if self.api.server else ('接口启动失败 · 点击 AI 接口查看' if self.api_error else '本机接口已关闭')))
         if self.api.server:self.show_clients_count()
@@ -559,10 +578,18 @@ class Window(QMainWindow,Studio):
         self.api_state.setToolTip('\n'.join(f"{e['transport']}  ·  {e['name']}" for e in entries).replace('<','＜'))
     def gateway(self):
         from i18n import choose
-        dlg=QDialog(self);dlg.setWindowTitle(display('AI 工具接入'));dlg.resize(790,650)
+        dlg=QDialog(self);dlg.setWindowTitle(choose('AI 工具接入','AI tool connections'));dlg.resize(790,650)
         lay=QVBoxLayout(dlg);lay.setContentsMargins(22,18,22,18);lay.setSpacing(12)
         line=row();line.addWidget(label('本机只读接口',WHITE,18,True));line.addStretch();toggle=QPushButton();line.addWidget(toggle);lay.addLayout(line)
         info=label('',MINT);info.setWordWrap(True);lay.addWidget(info)
+        restore=QCheckBox(choose('重启或更新后自动开启 AI 接口','Start the API automatically after a restart or update'))
+        restore.setToolTip(choose('仅影响下次启动。手动启动或关闭接口也会同步此设置。',
+                                  'Applies on the next launch. Starting or stopping the API also updates this setting.'))
+        restore.setChecked(bool(self.lib.cfg.get('api_autostart',True)))
+        lay.addWidget(restore)
+        note=label(choose('选择“后台运行”可保持连接。完全退出后接口暂停，重开时仍在运行的 MCP 工具会自动重连。HTTP 工具在下次请求时显示。',
+                          'Run in background to stay connected. Exiting pauses the API. Running MCP clients reconnect on launch. HTTP clients appear on their next request.'),GRAY,12)
+        note.setWordWrap(True);lay.addWidget(note)
         head=row();lay.addLayout(head);summary=label('',WHITE,14,True);head.addWidget(summary);head.addStretch()
         listing=table(choose(['工具名称','协议','会话','上次活动','最近调用','请求数'],
                              ['Client','Protocol','Session','Last seen','Last call','Calls']))
@@ -580,11 +607,12 @@ class Window(QMainWindow,Studio):
             if self.api.server:self.show_clients_count()
             else:self.api_state.setToolTip('')
         head.addWidget(button('刷新',refresh_clients))
-        lay.addWidget(label('MCP   /   将下方条目合并到支持 stdio 的本地 AI 客户端配置中',GRAY))
+        lay.addWidget(label(choose('MCP   /   将下方条目合并到支持 stdio 的本地 AI 客户端配置中',
+                                   'MCP   /   Add this entry to a local AI client that supports stdio.'),GRAY))
         text=QPlainTextEdit();text.setReadOnly(True);text.setStyleSheet("font-family:Consolas;font-size:13px;padding:8px;");lay.addWidget(text,1)
         status=label('配置只包含路径和端口。请勿将令牌或记录库发给其他人。',AMBER,12);status.setWordWrap(True)
         def copy(v):
-            QApplication.clipboard().setText(display(v));status.setText(display('已复制到剪贴板。'))
+            QApplication.clipboard().setText(v);status.setText(display('已复制到剪贴板。'))
         buttons=row(8);lay.addLayout(buttons)
         cfg=button('复制 MCP 配置',lambda:copy(text.toPlainText()))
         addr=button('复制 API 地址',lambda:copy(f'http://127.0.0.1:{self.api.port}'+PREFIX))
@@ -594,11 +622,28 @@ class Window(QMainWindow,Studio):
         def update():
             refresh_clients()
             up=bool(self.api.server);toggle.setText(display('关闭接口' if up else '启动接口'))
-            info.setText(display(f'已连接   http://127.0.0.1:{self.api.port}/api/v1/    ·    Bearer 验证' if up else self.api_error or '接口已关闭，桌面采集继续运行。'))
+            if self.api_retry:
+                toggle.setText(choose('停止重试','Stop retrying'))
+                info.setText(choose('正在等待接口恢复 · ','Waiting to retry · ')+self.api_error)
+            else:
+                if up:
+                    info.setText(choose('接口运行中','API running')+f'   http://127.0.0.1:{self.api.port}{PREFIX}    ·    '+choose('Bearer 验证','Bearer authentication'))
+                else:
+                    info.setText(self.api_error or choose('接口已关闭，桌面采集继续运行。','API off. Desktop collection continues.'))
             for btn in (token,addr,cfg): btn.setEnabled(up)
-            text.setPlainText(display(mcp_config(self.api.port,self.api.keyfile)))
-        toggle.clicked.connect(lambda: (self.switch_api(not self.api.server),update()))
-        timer=QTimer(dlg);timer.timeout.connect(refresh_clients);timer.start(3000)
+            config=mcp_config(self.api.port,self.api.keyfile)
+            if text.toPlainText()!=config:text.setPlainText(config)
+        def remember(checked):
+            self.save_api_settings(api_autostart=checked)
+            restore.setChecked(bool(self.lib.cfg.get('api_autostart',True)))
+        def toggle_api():
+            enabled=not (self.api.server or self.api_retry)
+            self.switch_api(enabled)
+            remember(enabled)
+            update()
+        restore.clicked.connect(remember)
+        toggle.clicked.connect(toggle_api)
+        timer=QTimer(dlg);timer.timeout.connect(update);timer.start(3000)
         update()
         try:dlg.exec()
         finally:timer.stop();dlg.deleteLater()

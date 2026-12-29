@@ -27,7 +27,7 @@ def collect(groups,source,tag,keys,start='',end='',only_war=False,first_id=None,
                         vals=[rec[key] for rec in latest.values() if rec.get(key) is not None]
                         if vals:
                             entry=merged[day][key]
-                            entry[0]+=statistics.fmean(vals) if tag=='*AVG' else sum(vals)
+                            entry[0]+=statistics.fmean(vals) if tag=='*AVG' or key in ('ARMY_EQUIP_RATE','SAVE_ARMY_EQUIP_RATE') else sum(vals)
                             entry[1]+=1
                 for stamp,t,data in c.execute(query,[run,*args]):
                     if cancel():raise InterruptedError()

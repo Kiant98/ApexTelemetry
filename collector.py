@@ -268,6 +268,19 @@ def dashboard(c,run):
 def has_archive(c):
     return c.execute("SELECT 1 FROM sqlite_master WHERE name='save_samples'").fetchone() is not None
 
+def metric_sql(c,key):
+    """Existing databases can derive equipment coverage without rewriting samples."""
+    if key=='ARMY_EQUIP_RATE':
+        def rate(raw):
+            from army_equipment import probe_coverage
+            from probe import NET_KEYS
+            pair=probe_coverage(json.loads(raw),NET_KEYS)
+            return pair[0]/pair[1] if pair else None
+        if not c.execute("SELECT 1 FROM pragma_function_list WHERE name='apex_equipment_rate' AND narg=1").fetchone():
+            c.create_function('apex_equipment_rate',1,rate,deterministic=True)
+        return 'coalesce(json_extract(data,?),apex_equipment_rate(data))'
+    return 'json_extract(data,?)'
+
 def detail(c,run,tag,field,archive=False):
     if field not in FIELDS: field='DIV'
     dip=[unpack(r) for r in c.execute("""SELECT r.* FROM latest l JOIN records r ON l.id=r.id
@@ -276,5 +289,5 @@ def detail(c,run,tag,field,archive=False):
         AND kind IN ('build','flag','law','war','event') ORDER BY stamp DESC,id DESC LIMIT 70""",(run,tag))]
     source='save_samples' if archive else 'records'
     clause='ORDER BY stamp,aid' if archive else "AND kind='sample' ORDER BY stamp,id"
-    history=[[r[0],r[1]] for r in c.execute(f"SELECT stamp,json_extract(data,?) FROM {source} WHERE run=? AND tag=? {clause}",('$.'+field,run,tag))]
+    history=[[r[0],r[1]] for r in c.execute(f"SELECT stamp,{metric_sql(c,field)} FROM {source} WHERE run=? AND tag=? {clause}",('$.'+field,run,tag))]
     return dict(dip=dip,events=events,history=history)

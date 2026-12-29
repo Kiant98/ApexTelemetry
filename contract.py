@@ -3,11 +3,17 @@ import json
 from pathlib import Path
 import sys
 
-VERSION='1.5.3'
+VERSION='1.5.4'
 ROOT=Path(sys.executable if getattr(sys,'frozen',False) else __file__).resolve().parent
 PORT=18764
 PREFIX='/api/v1/'
 KEY=ROOT/'data'/'api.key'
+
+def api_marker(keyfile,port):
+    """Local restart notification only. Never supplies an address or a credential."""
+    key=Path(keyfile)
+    return key.with_name(f'.{key.name}.{port}.state')
+
 TAG={'type':'string','pattern':'^[A-Za-z0-9]{3}$','description':'国家代码，如 GER、SOV、D01'}
 RUN={'type':'integer','minimum':0,'maximum':9223372036854775807,'default':0,'description':'对局编号，0 取最新'}
 LIMIT={'type':'integer','minimum':1,'maximum':200,'default':30}

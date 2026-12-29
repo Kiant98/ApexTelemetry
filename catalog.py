@@ -43,6 +43,8 @@ def augment(f):
         for key,name in mods.items():
             f['MOD_'+key.upper()]=('国家加成',name+'修正','modifier@'+key)
 def category(k,group,title):
+    if k=='ARMY_EQUIP_RATE':return ('军事','陆军建设','装备保障')
+    if k=='SAVE_ARMY_EQUIP_RATE':return ('存档','陆军建设','装备保障')
     if k in ('SAVE_ARMY_PEOPLE','SAVE_ARMY_REQUIRED','SAVE_ARMY_FULL','SAVE_ARMY_SHORTAGE','SAVE_TEMPLATES'):
         return ('存档','陆军建设','编制与人员')
     if k.startswith('MOD_'):

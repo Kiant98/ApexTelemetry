@@ -55,7 +55,16 @@ def finish(r):
         r.update(fill=r['people']/r['required'],shortage=max(0,r['required']-r['people']))
     return r
 
-def extract(block,tag,templates):
+def equipment_totals(rows):
+    rows=[r for r in rows if r['count']]
+    if not rows or any(not r.get('equipment_need') or r.get('equipment_ready') is None for r in rows):
+        return dict(equipment_ready=None,equipment_need=None,equipment_fill=None)
+    ready=sum(r['equipment_ready'] for r in rows)
+    target=sum(r['equipment_need'] for r in rows)
+    return dict(equipment_ready=ready,equipment_need=target,equipment_fill=ready/target)
+
+def extract(block,tag,templates,equipment=None):
+    from army_equipment import saved_division
     defs,owned=templates
     groups={k:blank(k,*defs[k]) for k in owned.get(tag,())}
     parts=block.split(DIVISION)
@@ -64,18 +73,29 @@ def extract(block,tag,templates):
         key=str(u(hit[1])) if hit else '?'
         if key not in groups:
             groups[key]=blank(key,*defs.get(key,('未识别编制','')))
-        add(groups[key],*personnel(part[:8192]))
+        row=groups[key]
+        add(row,*personnel(part[:8192]))
+        if equipment:
+            pair=saved_division(part,key,equipment)
+            if not pair:
+                row.update(equipment_need=None,equipment_ready=None,equipment_fill=None)
+            elif row.get('equipment_need',0) is not None:
+                row['equipment_ready']=row.get('equipment_ready',0)+pair[0]
+                row['equipment_need']=row.get('equipment_need',0)+pair[1]
+                row['equipment_fill']=row['equipment_ready']/row['equipment_need']
     return [finish(r) for r in groups.values()]
 
 def totals(groups):
     fields=('count','people','required','full','observed')
     rec={k:sum(r.get(k) or 0 for r in groups) for k in fields}
+    rec.update(equipment_totals(groups))
     return finish(rec)
 def attach(row,groups):
     row['formations']=groups
     row['TEMPLATES']=len(groups)
     total=totals(groups)
     row['formation_summary']=total
+    row['ARMY_EQUIP_RATE']=total['equipment_fill']
     row.update(ARMY_PEOPLE=total['people'],ARMY_REQUIRED=total['required'],ARMY_FULL=total['full'],ARMY_SHORTAGE=total['shortage'])
 def ratio(value,required):
     return value/required if value is not None and required and required>0 else None

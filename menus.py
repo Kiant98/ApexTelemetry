@@ -46,7 +46,7 @@ def switch_language(w):
     if w.feed.pending:return
     target='en' if i18n.LANG=='zh' else 'zh'
     w.lib.cfg['language']=target;w.lib.store()
-    w.opts.no_api=not bool(w.api.server)
+    w.opts.no_api=not w.api_wanted
     run=w.runs.currentData();tag=w.tag
     w.stop();use(target)
     new=Window(w.opts,w.export_csv)

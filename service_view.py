@@ -103,8 +103,8 @@ class Breakdown(QDialog):
         self.status.setText(tr('点击“读取时段”绘制多份存档的变化曲线。日期留空读取本局全部归档。','Load a period for history. Blank dates use all archives in this run.') if self.files else
                             tr('只分析当前存档。没有可关联的本局归档。','Current save only. No matching run archives.'))
         note=label({
-            'army':tr('按数量最多的作战营类型归类，并列时优先装甲。装备按现役师实装汇总。双击装备行可追踪该型号。',
-                      'Classified by most numerous line battalion type, with armor winning ties. Double-click issued equipment to track a model.'),
+            'army':tr('按最多的作战营归类，并列时优先装甲。齐装率按本机营连配置逐师、逐类封顶估算，模组可能有差异。双击装备行追踪型号。',
+                      'Grouped by dominant line battalion, armor first on ties. Equipment coverage uses local unit definitions, capped by type per division. Mods may differ. Double-click gear to track a model.'),
             'navy':tr('优先采用现役舰种，否则按舰体与模块推断。已分配船坞或已有进度的产线各计一个在建项目，可能含改装。不累计后续订单。',
                       'Uses known ship classes, then hulls and modules. Assigned or started lines count as one project each, including possible refits. Future orders excluded.'),
             'air':tr('按机型代码归类。联队按编号去重，混编联队可涉及多种飞机，型号联队数不能相加。',
@@ -172,7 +172,7 @@ class Breakdown(QDialog):
         def values(items):
             stats=aggregate(items,self.branch)
             return [stats.get(k) for k in self.metrics]
-        focus={'army':['现役师','实员','人员满编率%'],'navy':['现役舰艇','在建项目','待开工','船坞分配'],
+        focus={'army':['现役师','实员','人员满编率%','陆军师齐装率（估算）%'],'navy':['现役舰艇','在建项目','待开工','船坞分配'],
                'air':['飞机总数','已部署','库存','涉及联队数']}[self.branch]
         head=f'{self.date}   ·   {self.tag}   ·   '+tr(f'已选 {len(selected)} 项',f'{len(selected)} selected')
         self.summary.setText(head+'    '+'   ·   '.join(display(k)+' '+number(totals.get(k)) for k in focus))

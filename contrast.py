@@ -55,7 +55,7 @@ def compute(db,run,tags,keys,start,end,mode,groupmap,first,war,archive):
         if stamp<first.get(tag,''):continue
         day=stamp[:10]
         if day not in days[tag] or stamp>=days[tag][day][0]:
-            if any(k.endswith('_NET') for k in keys):balances(d)
+            if 'ARMY_EQUIP_RATE' in keys or any(k.endswith('_NET') for k in keys):balances(d)
             days[tag][day]=(stamp,{k:d[k] for k in (*keys,'LOSS','faction') if k in d})
     grouped=defaultdict(lambda:defaultdict(list));loss=defaultdict(float);samples=defaultdict(int)
     for t,obs in days.items():

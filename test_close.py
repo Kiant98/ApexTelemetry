@@ -11,8 +11,9 @@ from unittest.mock import patch
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import QApplication, QCheckBox, QPushButton, QSystemTrayIcon
-from app import export
-from bridge import call
+from app import export, api_options
+from bridge import call, Session
+from contract import PORT
 from desktop import Window, theme
 from i18n import use
 from probe import TARGETS
@@ -81,6 +82,72 @@ class CloseTests(unittest.TestCase):
         self.assertTrue(self.choose('直接退出', True))
         self.assertTrue(self.w.stopped)
         self.assertEqual(json.loads(self.lib.config.read_text(encoding='utf-8-sig'))['close_action'], 'exit')
+
+    def test_reopen_with_client_and_port(self):
+        w=self.w
+        port=w.api.port
+        key=w.api.keyfile
+        # Simulate a successful explicit --port launch.
+        w.opts.port=port
+        w.switch_api(True)
+        s=Session(port,key)
+        self.addCleanup(s.close)
+        s.start({'clientInfo':{'name':'Tool'}})
+        self.wait(lambda:len(w.api.clients())==1)
+        token=w.api.server.key
+        self.assertTrue(self.choose('直接退出'))
+        lib=Library(self.lib.legacy,self.lib.base.parent)
+        opts=SimpleNamespace(no_api=False,port=None,interval='weekly',diplomacy='weekly',targets=TARGETS)
+        lib.apply(opts)
+        api_options(opts,lib.cfg)
+        self.assertEqual(opts.port,port)
+        self.w=Window(opts,export)
+        self.assertEqual(self.w.api.server.key,token)
+        self.wait(lambda:len(self.w.api.clients())==1)
+        self.assertEqual(self.w.api.clients()[0]['name'],'Tool')
+        self.assertIn('run',s.request('status',{}))
+
+    def test_gateway_preferences(self):
+        w=self.w
+        states=[]
+        def operate():
+            d=self.app.activeModalWidget()
+            try:
+                box=d.findChild(QCheckBox)
+                toggle=next(b for b in d.findChildren(QPushButton) if b.text()=='关闭接口')
+                def record():
+                    states.append((bool(w.api.server),box.isChecked(),json.loads(self.lib.config.read_text(encoding='utf-8-sig')).get('api_autostart')))
+                toggle.click()
+                record()
+                toggle.click()
+                record()
+                box.click()
+                record()
+            finally:d.accept()
+        QTimer.singleShot(20,operate)
+        w.gateway()
+        self.assertEqual(states,[(False,False,False),(True,True,True),(True,False,False)])
+        opts=SimpleNamespace(port=None,no_api=False)
+        api_options(opts,self.lib.cfg)
+        self.assertTrue(opts.no_api)
+        self.assertEqual(opts.port,PORT)
+        opts=SimpleNamespace(port=15555,no_api=True)
+        api_options(opts,{'api_port':18765,'api_autostart':True})
+        self.assertEqual((opts.port,opts.no_api),(15555,True))
+
+    def test_retry_and_cancel(self):
+        w=self.w
+        w.switch_api(False)
+        with patch.object(w.api,'start',side_effect=OSError('busy')):
+            w.switch_api(True)
+            self.assertTrue(w.api_retry)
+            w.switch_api(False)
+            self.assertIsNone(w.api_retry)
+            w.switch_api(True)
+        w.api_retry=time.monotonic()-1
+        w.poll()
+        self.assertTrue(w.api.server)
+        self.assertFalse(w.api_retry)
 
     def test_unavailable(self):
         self.w.closing.remember('background')

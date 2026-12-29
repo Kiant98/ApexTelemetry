@@ -9,6 +9,14 @@ def use(lang):
     tr.cache_clear()
 CN={"军用工厂数量":"军用工厂","民用工厂数量":"民用工厂","海军船坞数量":"海军船坞","补给节点":"补给中心","军工厂":"军用工厂","机场":"空军基地","航母":"航空母舰","陆地要塞":"陆上要塞","抵抗度":"抵抗","燃油储备库":"储油罐","军工变化":"军用工厂变化","部队数量（师）":"师数量","AI目标部队数量（师）":"AI 目标师数量","AI控制":"AI 控制","AI非理性值":"AI 非理性值","辖区军工":"控制区军用工厂","辖区民工":"控制区民用工厂","民工":"民用工厂","军工":"军用工厂","累计基建等级":"基础设施总等级","地区人口":"地区人口","全局异常数":"全局异常数","累计国家代码":"已记录国家数","战争伤亡":"战争伤亡","军工机构":"军工机构"}
 EN={
+"多选工作区":"Select groups","工作区均值对比":"Workspace means","时段均值":"Period mean",
+"逐日均值曲线":"Daily means","各局末值的均值":"Mean final value","各局净变化的均值":"Mean net change",
+"基准工作区":"Baseline workspace","仅共同日期":"Shared dates only","较基准差值":"Difference",
+"相对变化%":"Relative change %","基准均值":"Baseline mean","统计方式":"Aggregation",
+"陆军师齐装率":"Division equipment fill","陆军师齐装率%":"Division equipment fill %",
+"陆军师齐装率（估算）":"Est. division equipment fill","陆军师齐装率（估算）%":"Est. division equipment fill %",
+"全国陆军师齐装率（估算）%":"National division equipment fill (est.) %",
+"有效实装":"Credited equipment","估算应配":"Est. required equipment",
 "支援连数":"Support companies","实装数量":"Issued equipment","实装型号数":"Issued models",
 "在建项目":"Projects underway","待开工":"Queued","船坞分配":"Assigned dockyards","建造进度%":"Build progress %",
 "涉及联队数":"Wings using selection","分配军工":"Assigned military factories","类型汇总":"By type",

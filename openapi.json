@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Apex Telemetry",
-    "version": "1.5.3"
+    "version": "1.5.4"
   },
   "servers": [
     {

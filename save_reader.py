@@ -9,8 +9,10 @@ METRICS={'DIV':'师数','SHIPS':'舰船','FLEETS':'舰队','TASK':'特遣舰队'
          'FOCUS':'已完成国策','HOSTILE':'敌对态度数','FLAGS':'Apex 标志数'}
 BUILDINGS={'industrial_complex':'CIV','arms_factory':'MIL','synthetic_refinery':'REF','radar_station':'RADAR','anti_air_building':'AA'}
 LIMIT=512*1024*1024
-SCHEMA=4
+SCHEMA=5
+METRICS['ARMY_EQUIP_RATE']='陆军师齐装率（估算）%'
 import formation_data as formation
+from army_equipment import definition_key
 METRICS.update(ARMY_PEOPLE='实有人员',ARMY_REQUIRED='编制应有人数',ARMY_FULL='人员满编师数',ARMY_SHORTAGE='人员缺额')
 U16=struct.Struct('<H').unpack_from
 I32=struct.Struct('<i').unpack_from
@@ -148,7 +150,7 @@ def bin_country(v,t,states,has_states):
     row['hostile']=[k for k,a in attitudes.items() if a=='hostile']
     if attitudes or row['DIV'] or row['SHIPS'] or row['STATES'] or row['OWNED'] or row['FOCUS'] or row['FLAGS']:return row
 
-def binary(b,res):
+def binary(b,res,game=''):
     warn=res['warnings']
     if '1.20.' not in res['version']:
         warn.append('版本不在 1.20 映射范围，仅读取头部');return
@@ -159,6 +161,8 @@ def binary(b,res):
         warn.append('未识别国家区段，仅提供元数据');return
     states,nstates=bin_states(b,found[0].start())
     templates=formation.catalogue(b,found[0].start())
+    from army_equipment import save_index
+    equipment=save_index(b,found[0].start(),game)
     res['state_count']=nstates
     if not nstates:warn.append('地区结构未识别，工业列留空')
     for i,m in enumerate(found):
@@ -168,7 +172,7 @@ def binary(b,res):
         block=b[m.start()+11:end]
         row=bin_country(block,tag,states,nstates)
         if row:
-            formation.attach(row,formation.extract(block,tag,templates))
+            formation.attach(row,formation.extract(block,tag,templates,equipment))
             if not templates[0]:row['TEMPLATES']=None
             res['countries'][tag]=row
     if nstates and sum(row['STATES'] or 0 for row in res['countries'].values())!=nstates:warn.append('部分地区未能分配到可识别国家，辖区数据不完整')
@@ -236,7 +240,7 @@ def text_save(b,res):
                 for k in BUILDINGS.values():c[k]=(c[k] or 0)+s.get(k,0)
     res['warnings'].append('文本存档仅提取可识别字段，未出现的项目留空')
 
-def analyze(path):
+def analyze(path,game=''):
     path=Path(path)
     before=path.stat()
     b,m,z=payload(path)
@@ -244,20 +248,21 @@ def analyze(path):
     result.update(schema=SCHEMA,name=path.name,bytes=before.st_size,mtime=before.st_mtime_ns,countries={},warnings=[])
     if not result['date']:result['warnings'].append('未读取到游戏日期')
     if len(b)>LIMIT:raise ValueError('解压后超过读取限制')
-    if result['format']=='HOI4bin':binary(b,result)
+    result['unit_source']=definition_key(game)
+    if result['format']=='HOI4bin':binary(b,result,game)
     else:text_save(b,result)
     if not result['countries']:result['warnings'].append('无可汇总的国家明细')
     if before.st_mtime_ns!=path.stat().st_mtime_ns:raise ValueError('存档正在变化，请稍后重新分析')
     return result
 
-def cached(path,report):
+def cached(path,report,game=''):
     p=Path(path);report=Path(report);st=p.stat()
     if report.exists():
         try:
             d=json.loads(report.read_text(encoding='utf8'))
-            if d.get('schema')==SCHEMA and d['mtime']==st.st_mtime_ns and d['bytes']==st.st_size:return d
+            if d.get('schema')==SCHEMA and d.get('unit_source')==definition_key(game) and d['mtime']==st.st_mtime_ns and d['bytes']==st.st_size:return d
         except (ValueError,OSError,KeyError):pass
-    d=analyze(p);transaction(report,d);return d
+    d=analyze(p,game);transaction(report,d);return d
 
 def compare(items,tag,metric,latest=True):
     """Take at most one date per campaign within each experiment when requested."""
@@ -274,7 +279,11 @@ def compare(items,tag,metric,latest=True):
         d=r['report']
         if tag=='*':
             values=[v[metric] for v in d['countries'].values() if v.get(metric) is not None]
-            value=sum(values) if values else None
+            if metric=='ARMY_EQUIP_RATE':
+                totals=[v.get('formation_summary',{}) for v in d['countries'].values() if v.get(metric) is not None]
+                required=sum(r.get('equipment_need') or 0 for r in totals)
+                value=sum(r.get('equipment_ready') or 0 for r in totals)/required if required else None
+            else:value=sum(values) if values else None
         else:value=d['countries'].get(tag,{}).get(metric)
         if value is not None:groups[r['space']].append(value)
         else:missing+=1

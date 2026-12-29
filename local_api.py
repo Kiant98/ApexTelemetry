@@ -3,9 +3,9 @@ import contextlib, http.server, json, re, secrets, sqlite3, threading
 from pathlib import Path
 from urllib.parse import urlsplit,parse_qs,unquote
 import time,unicodedata
-from collector import dashboard, unpack,has_archive,recent_runs
-from contract import OPS, PORT, PREFIX, KEY, VERSION, openapi
-from probe import FIELDS,DIP,CATEGORIES
+from collector import dashboard, unpack,has_archive,recent_runs,metric_sql
+from contract import OPS, PORT, PREFIX, KEY, VERSION, openapi, api_marker
+from probe import FIELDS,DIP,CATEGORIES,balances
 from labels import NAMES
 
 def reader(db):
@@ -72,6 +72,7 @@ def query(c,op,args,state):
         items=[]
         for stamp,data in c.execute(sql,(run,tag,limit)):
             snapshot=json.loads(data)
+            if 'ARMY_EQUIP_RATE' in fields:balances(snapshot)
             items.append(dict(time=stamp,values={k:snapshot.get(k) for k in fields}))
         return dict(result,tag=tag,items=items[::-1])
     if op in ('saves','save_country','dossier'):
@@ -104,6 +105,12 @@ def query(c,op,args,state):
                 values.insert(2,round(speed/10,6) if speed is not None else None)
                 output.append(values)
             detail['tables']['生产线']=[headers,output]
+            for key in ('陆军编制','陆军明细'):
+                cols,items=detail['tables'][key]
+                extra=('陆军师齐装率（估算）%','有效实装','估算应配')
+                order=sorted(range(len(cols)),key=lambda i:cols[i] in extra)
+                headers=['满编率%' if cols[i]=='人员满编率%' else cols[i] for i in order]
+                detail['tables'][key]=[headers,[[row[i] for i in order] for row in items]]
             detail['tables']['建筑汇总'][0][1]='等级合计'
             return dict(result,save_id=item[0],**detail)
         report=root/f'第 {run:02} 局'/'存档报告'/(Path(item[1]).stem+'.json')
@@ -126,7 +133,7 @@ def query(c,op,args,state):
         return dict(result,game_time=world['date'],total=len(rows),offset=offset,items=[summary(r) for r in rows[offset:offset+limit]])
     if op=='history':
         field=p.get('field','DIV')
-        points=c.execute("""SELECT stamp,code,json_extract(data,?) FROM records WHERE run=? AND tag=?
+        points=c.execute(f"""SELECT stamp,code,{metric_sql(c,field)} FROM records WHERE run=? AND tag=?
                     AND kind='sample' ORDER BY stamp DESC,id DESC LIMIT ?""",('$.'+field,run,tag,limit))
         return dict(result,tag=tag,field=field,items=[{'time':t,'source':s,'value':v} for t,s,v in points][::-1])
     if op=='diplomacy':
@@ -225,6 +232,19 @@ class API:
     def __init__(self,db,status,port=PORT,keyfile=KEY):
         self.db,self.status,self.port,self.keyfile=db,status,port,Path(keyfile)
         self.server=None
+    def signal(self,online):
+        # The adapter watches the file metadata, never a destination from disk.
+        # Zero length means a deliberate stop. Missing means a legacy server.
+        marker=api_marker(self.keyfile,self.port)
+        temp=marker.with_suffix('.'+secrets.token_hex(8))
+        try:
+            with temp.open('xb') as f:
+                if online:f.write(b'1')
+            temp.replace(marker)
+        except OSError:
+            # Keep the ordinary heartbeat working if notifications are unavailable.
+            with contextlib.suppress(OSError):temp.unlink()
+            with contextlib.suppress(OSError):marker.unlink()
     def start(self):
         if self.server: return
         self.keyfile.parent.mkdir(parents=True,exist_ok=True)
@@ -239,11 +259,13 @@ class API:
         self.server=srv
         self.thread=threading.Thread(target=srv.serve_forever,args=(.12,),daemon=True)
         self.thread.start()
+        self.signal(True)
     def clients(self):
         server=self.server
         return server.clients.snapshot() if server else []
     def stop(self):
         if self.server:
+            self.signal(False)
             self.server.shutdown()
             self.server.server_close()
             self.thread.join()

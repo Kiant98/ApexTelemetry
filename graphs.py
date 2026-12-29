@@ -79,15 +79,20 @@ class Plot(QWidget):
     def copy_chart(self):
         QApplication.clipboard().setPixmap(self.snapshot())
         QToolTip.showText(self.mapToGlobal(self.buttons[-1].pos()),display('图表已复制'),self)
-    def setdata(self,series,kind='line',title='',context=None):
+    def setdata(self,series,kind='line',title='',context=None,*,comparison=None,monthly=False,color_cycle=0):
         self.details=None
+        self.comparison=comparison or {}
+        self.monthly=monthly
+        self.breaks={}
+        self.colors=[]
         self.context=[] if isinstance(context,list) else context
         if (kind in ('scatter','numeric','bar'))!=(self.kind in ('scatter','numeric','bar')):self.axes={}
         self.kind=kind;self.title=title;self.span=None;self.hot=None;self.data=[];self.hits=[]
         for idx,(name,points) in enumerate(series):
-            rows=[]
+            rows=[];gaps=set()
             for j,pt in enumerate(points):
                 t,y,*extra=pt
+                if self.comparison and y is None and rows:gaps.add(len(rows))
                 if y is None or t is None:continue
                 if kind in ('scatter','numeric'):x=t;tip=f'{extra[0]}   {number(x)}  →  {number(y)}'
                 elif kind=='bar':x=j;tip=f'{t}   {number(y)}'
@@ -98,14 +103,19 @@ class Plot(QWidget):
                 sd=extra[0] if extra and kind=='band' else 0
                 rows.append((x,y,t,sd,name+'   '+tip))
             if rows:
+                if gaps:self.breaks[len(self.data)]=gaps
+                self.colors.append(idx%color_cycle if color_cycle else len(self.data))
                 self.data.append((name,rows))
                 if isinstance(context,list):self.context.append(context[idx] if idx<len(context) else None)
         self.buttons[0].setEnabled(bool(self.data))
         self.update()
     def mouseMoveEvent(self,e):
         if not self.hits:return
-        q=e.position();x,y,tip=min(self.hits,key=lambda p:(q.x()-p[0])**2+(q.y()-p[1])**2)
-        self.hot=(x,y);QToolTip.showText(e.globalPosition().toPoint(),display(tip),self);self.update()
+        q=e.position()
+        if self.comparison:
+            x,y,tip=min(self.hits,key=lambda p:(abs(q.x()-p[0]),abs(q.y()-p[1])))
+        else:x,y,tip=min(self.hits,key=lambda p:(q.x()-p[0])**2+(q.y()-p[1])**2)
+        self.hot=(x,y);QToolTip.showText(e.globalPosition().toPoint(),tip if self.comparison else display(tip),self);self.update()
     def leaveEvent(self,e):self.hot=None;self.update()
     def paintEvent(self,e):
         import desktop as ui
@@ -119,7 +129,9 @@ class Plot(QWidget):
                 p.drawText(self.rect(),Qt.AlignmentFlag.AlignCenter,display('当前范围没有可用样本'));return
             palette=(['#007b67','#2e65be','#c16710','#8650bd','#ce4167','#147c93'] if ui.LIGHT else
                      ['#61e3be','#76adff','#fabb60','#c4a2ff','#ff829f','#62dbe5'])
-            def ink(i):return QColor(palette[i]) if i<6 else QColor.fromHsv(i*137%360,165,155 if ui.LIGHT else 235)
+            def ink(i):
+                i=self.colors[i]
+                return QColor(palette[i]) if i<6 else QColor.fromHsv(i*137%360,165,155 if ui.LIGHT else 235)
             w=self.width();h=self.height();fm=p.fontMetrics();sx=8;top=19
             opt=self.axes
             title='   ·   '.join(s for s in [self.title,'X '+opt['xlabel'] if 'xlabel' in opt else '', 'Y '+opt['ylabel'] if 'ylabel' in opt else ''] if s)
@@ -130,7 +142,10 @@ class Plot(QWidget):
                 if sx+width>w-40:
                     if top>=60:p.drawText(sx,top,display(f'+{len(self.data)-i}'));break
                     sx=8;top+=20
-                p.setPen(Qt.PenStyle.NoPen);p.setBrush(ink(i));p.drawRoundedRect(QRectF(sx,top-9,13,7),3,3)
+                p.setPen(Qt.PenStyle.NoPen);p.setBrush(ink(i))
+                if self.comparison and name.startswith('B · '):
+                    for offset in (0,8):p.drawRoundedRect(QRectF(sx+offset,top-8,5,5),1,1)
+                else:p.drawRoundedRect(QRectF(sx,top-9,13,7),3,3)
                 p.setPen(QColor(ui.color(ui.WHITE)));p.drawText(sx+19,top,display(caption));sx+=width
             numeric=self.kind in ('scatter','numeric')
             date=not numeric and self.kind!='bar'
@@ -161,6 +176,11 @@ class Plot(QWidget):
                 step=max(1,math.ceil(step))
                 base=math.ceil(lo)
             else:base=lo
+            if self.comparison and 'ystep' not in opt and step>0:
+                unit=10**math.floor(math.log10(step))
+                step=next(v*unit for v in (1,2,2.5,5,10) if v*unit>=step)
+                if whole:step=math.ceil(step)
+                base=math.ceil(lo/step)*step
             step*=max(1,math.ceil((hi-lo)/step/40))
             ys=[base+i*step for i in range(1+math.floor((hi-base)/step+1e-9))] or [base]
             ticks=[tick(v,whole) for v in ys]
@@ -193,22 +213,33 @@ class Plot(QWidget):
             if date:self.span=(x0,dx,a,b)
             if date or whole_x:xstep=max(1,math.ceil(xstep))
             xstep*=max(1,math.ceil((b-a)/xstep/60))
-            for ix in range(1+int((b-a)/xstep+1e-9)):
-                value=(math.ceil(a) if whole_x else a)+ix*xstep
+            month_ticks=self.monthly and 'xstep' not in opt
+            if month_ticks:
+                positions=sorted({r[0] for r in rows if a<=r[0]<=b})
+            else:
+                positions=[(math.ceil(a) if whole_x else a)+ix*xstep for ix in range(1+int((b-a)/xstep+1e-9))]
+            last_label=-math.inf
+            for ix,value in enumerate(positions):
                 if value>b:break
                 txt=tick(value,whole_x) if numeric else game_day(value)
                 xx=X(value)
+                if month_ticks:
+                    txt=txt[:7]
+                    if xx-last_label<fm.horizontalAdvance(txt)+24:continue
+                    last_label=xx
                 p.drawLine(round(xx),y0+dy,round(xx),y0+dy+4)
-                if ix%max(1,math.ceil((fm.horizontalAdvance(txt)+8)*(b-a)/(xstep*dx)))==0:
+                if month_ticks or ix%max(1,math.ceil((fm.horizontalAdvance(txt)+8)*(b-a)/(xstep*dx)))==0:
                     p.drawText(max(0,min(w-8-fm.horizontalAdvance(txt),int(xx-fm.horizontalAdvance(txt)/2))),h-11,display(txt))
             p.setClipRect(QRectF(x0-3,y0-3,dx+6,dy+6))
             for i,(name,pts) in enumerate(series):
-                c=ink(i);line=QPolygonF()
-                for x,y,t,sd,tip in pts:
+                c=ink(i);line=QPolygonF();segments=[];gaps=self.breaks.get(i,())
+                for index,(x,y,t,sd,tip) in enumerate(pts):
                     xx=X(x);yy=Y(y)
+                    if index in gaps:
+                        segments.append(line);line=QPolygonF()
                     if self.kind=='step' and line.size():line.append(QPointF(xx,line.last().y()))
                     line.append(QPointF(xx,yy))
-                    if a<=x<=b and lo<=y<=hi:self.hits.append((xx,yy,tip))
+                    if a<=x<=b and lo<=y<=hi:self.hits.append((xx,yy,self.comparison.get(t,tip)))
                 if self.kind=='area':
                     poly=QPolygonF(line);poly.append(QPointF(line.last().x(),Y(lo)));poly.append(QPointF(line.first().x(),Y(lo)))
                     shade=QColor(c);shade.setAlpha(50);p.setPen(Qt.PenStyle.NoPen);p.setBrush(shade);p.drawPolygon(poly)
@@ -221,8 +252,14 @@ class Plot(QWidget):
                 if self.kind=='scatter':
                     p.setPen(QPen(c,4,Qt.PenStyle.SolidLine,Qt.PenCapStyle.RoundCap));p.drawPoints(line)
                 else:
-                    p.drawPolyline(line);p.setBrush(c);p.drawEllipse(line.last(),2.6,2.6)
+                    p.setBrush(c)
+                    for part in [*segments,line]:
+                        p.drawPolyline(part);p.drawEllipse(part.last(),2.6,2.6)
             if self.hot:
                 p.setPen(QPen(gray,1,Qt.PenStyle.DashLine));p.drawLine(int(self.hot[0]),y0,int(self.hot[0]),y0+dy)
-                p.setBrush(QColor(ui.color(ui.WHITE)));p.drawEllipse(QPointF(*self.hot),4,4)
+                p.setBrush(QColor(ui.color(ui.WHITE)))
+                if self.comparison:
+                    for x,y,_ in self.hits:
+                        if x==self.hot[0]:p.drawEllipse(QPointF(x,y),4,4)
+                else:p.drawEllipse(QPointF(*self.hot),4,4)
         finally:p.end()

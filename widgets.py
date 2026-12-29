@@ -93,7 +93,10 @@ class Grid(QTableWidget):
                 if item is None or (sparse and not item.isSelected()):
                     values.append(None);continue
                 text=item.text();raw=item.data(Qt.ItemDataRole.UserRole)
-                if isinstance(raw,(int,float)) and re.fullmatch(r'[+-]?[0-9,.]+',text):
+                if isinstance(raw,str) and raw==text:
+                    # Explicit text such as game month 1936.10 must not become 1936.1.
+                    values.append(text)
+                elif isinstance(raw,(int,float)) and re.fullmatch(r'[+-]?[0-9,.]+',text):
                     values.append(raw)
                 elif re.fullmatch(r'[+-]?(?:0|[1-9]\d*|[1-9]\d{0,2}(?:,\d{3})+)(?:\.\d+)?',text):
                     number=text.replace(',','')
