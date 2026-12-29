@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Apex Telemetry",
-    "version": "1.5.4"
+    "version": "1.6.0"
   },
   "servers": [
     {
@@ -440,7 +440,7 @@
     "/api/v1/dossier": {
       "get": {
         "operationId": "apex_dossier",
-        "summary": "按国家读取三军、装备、生产、人口、学说、军工机构与全局事件明细。",
+        "summary": "按国家读取三军、装备、生产、人口、学说、军工机构、事件及 AI 部队目标、编制角色、产线目标、外交态度和战略原值。存档推定类别保留编号，计划记录不能证明启用。",
         "parameters": [
           {
             "name": "run",
@@ -782,7 +782,7 @@
     "/api/v1/diplomacy": {
       "get": {
         "operationId": "apex_diplomacy",
-        "summary": "查询 AI 对各目标国最后采样的战略值。各项不是概率。",
+        "summary": "查询 AI 对指定目标国最后采样的战略值和态度权重。缺少扩展探针时部分值不可用，权重不代表行动概率。",
         "parameters": [
           {
             "name": "tag",

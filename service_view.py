@@ -8,9 +8,11 @@ from analysis_core import date_key
 from archive_curve import snapshot
 from atlas import grid,fill
 from desktop import button,combo,label,row,MINT,GRAY
-from graphs import Plot,number
+from graphs import country_subject,Plot,number
 from i18n import choose as tr,display
 from service_data import METRICS,observations,aggregate
+from metric_menu import MetricMenu
+from metric_groups import detail
 
 YES=Qt.CheckState.Checked
 NO=Qt.CheckState.Unchecked
@@ -56,6 +58,7 @@ class Breakdown(QDialog):
         self.metrics=METRICS[self.branch]
         self.item_label='编制' if self.branch=='army' else '型号'
         service={'army':'陆军建设','navy':'海军建设','air':'空军建设'}[self.branch]
+        self.setWindowFlag(Qt.WindowType.WindowMinMaxButtonsHint)
         self.setWindowTitle(display(service)+'   /   '+tr('分类分析','Type analysis')+'   /   '+self.tag)
         area=QApplication.primaryScreen().availableGeometry()
         self.resize(min(1380,area.width()-30),min(845,area.height()-60))
@@ -87,7 +90,8 @@ class Breakdown(QDialog):
         bottom=QWidget();pane.addWidget(bottom);pane.setChildrenCollapsible(False)
         v=QVBoxLayout(bottom);v.setContentsMargins(0,4,0,0)
         bar=row(5);v.addLayout(bar)
-        self.indicator=combo([(m,m) for m in self.metrics])
+        self.indicator=MetricMenu(((m,m) for m in self.metrics),group=detail,flat_limit=8)
+        self.indicator.setMinimumContentsLength(12)
         self.mode=combo([('total',tr('所选合计','Selection total')),('type',tr('按类型','By type')),
                          ('model',tr('按'+self.item_label,'By template' if self.branch=='army' else 'By model'))])
         for box in (self.indicator,self.mode):
@@ -98,7 +102,7 @@ class Breakdown(QDialog):
             edit.returnPressed.connect(self.scan);bar.addWidget(edit,1)
         self.go=button('读取时段',self.scan);self.go.setEnabled(bool(self.files));bar.addWidget(self.go)
         self.stop=button('停止',self.cancel);bar.addWidget(self.stop);self.stop.setEnabled(False)
-        self.plot=Plot();self.plot.setMinimumHeight(165);self.plot.interval.connect(self.cut);v.addWidget(self.plot,1)
+        self.plot=Plot('service_view');self.plot.setMinimumHeight(165);self.plot.interval.connect(self.cut);v.addWidget(self.plot,1)
         self.status=label('',MINT,12);self.status.setWordWrap(True);v.addWidget(self.status)
         self.status.setText(tr('点击“读取时段”绘制多份存档的变化曲线。日期留空读取本局全部归档。','Load a period for history. Blank dates use all archives in this run.') if self.files else
                             tr('只分析当前存档。没有可关联的本局归档。','Current save only. No matching run archives.'))
@@ -111,8 +115,11 @@ class Breakdown(QDialog):
                      'Types use equipment codes. Mixed wings may contain several models. Wing totals count each wing once.')
         }[self.branch],GRAY,12);note.setWordWrap(True);v.addWidget(note)
         if self.branch=='army':
+            from dossier import category
             self.detail.cellDoubleClicked.connect(self.track_gear)
-            for mid,name in sorted({(r[1],r[3]) for r in self.data['tables']['编制装备'][1]},key=lambda x:str(x[1])):
+            models={r[1]:(r[3],category(r[2] or '')) for r in self.data['tables']['编制装备'][1]}
+            self.indicator.group=lambda key:('装备型号',models[key][1]) if key in models else detail(key)
+            for mid,(name,_) in sorted(models.items(),key=lambda x:str(x[1][0])):
                 self.indicator.addItem(f'{name} #{mid}',mid)
         pane.setSizes([310,380])
         self.build_tree();self.redraw()
@@ -213,7 +220,7 @@ class Breakdown(QDialog):
                 rows.append([date,title,value,value-prev[key] if key in prev else None])
                 prev[key]=value
         fill(self.history,['日期','分组',self.indicator.currentText(),'较前次有效值变化'],rows)
-        self.plot.setdata(list(series.items()),title=self.indicator.currentText(),context=self.context)
+        self.plot.setdata(list(series.items()),title=self.indicator.currentText(),context=self.context,subject=country_subject(self.tag,self))
 
     def cut(self,a,b):
         self.lo.setText(a);self.hi.setText(b);self.scan()

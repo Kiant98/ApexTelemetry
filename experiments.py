@@ -7,12 +7,15 @@ import contextlib,time,re
 from pathlib import Path
 from panels import HEAD,metric_box,check_item,checked,rows,CHECK,NO
 from desktop import label,button,combo,row,table,cell,WHITE,GRAY,MINT,AMBER
-from graphs import Plot,number
+from graphs import country_subject,Plot,number
 from probe import FIELDS,SAVE_KEYS
+from metric_menu import MetricMenu
+from metric_groups import country
 from save_reader import transaction
 from labels import NAMES
 from local_api import reader
 from analysis_core import daily,date_key,result,workspace_means
+from collector import recent_runs
 from table_export import choose_table,table_writer
 
 def compare_stats(observations,other):
@@ -47,7 +50,7 @@ class Evaluate(QThread):
 
 BASE={'n':'样本数','mean':'平均值','median':'中位数','low':'最小值','high':'最大值','sd':'总体标准差'}
 GROUP={'space':'工作区','runs':'选中局数',**BASE,'first_end':'最早终点','last_end':'最晚终点'}
-DETAIL={'space':'工作区','run':'局号','start':'开始日期','end':'结束日期','initial':'初值','final':'末值','change':'变化量','pairs':'配对日数','r':'相关系数',**BASE}
+DETAIL={'space':'工作区','run':'局号','run_name':'对局名称','start':'开始日期','end':'结束日期','initial':'初值','final':'末值','change':'变化量','pairs':'配对日数','r':'相关系数',**BASE}
 DAY={'space':'工作区','date':'游戏日期',**BASE}
 MEANS={'space':'工作区','mean':'工作区均值','difference':'较基准差值','relative':'相对变化%',
        'n':'有效局数','runs':'选中局数','sd':'总体标准差','baseline':'基准工作区','reference':'基准均值',
@@ -62,6 +65,7 @@ class Numeric(QTableWidgetItem):
 class Experiment(QDialog):
     def __init__(self,parent):
         super().__init__(parent)
+        self.setWindowFlag(Qt.WindowType.WindowMinMaxButtonsHint)
         self.setWindowTitle(display('统计分析   /   工作区与对局'))
         area=QApplication.primaryScreen().availableGeometry()
         self.resize(min(area.width()-16,1420),min(area.height()-50,880))
@@ -76,18 +80,22 @@ class Experiment(QDialog):
         splitter=QSplitter();lay.addWidget(splitter,1)
         left=QWidget();splitter.addWidget(left);ll=QVBoxLayout(left);ll.setContentsMargins(0,0,7,0)
         ll.addWidget(label('选择工作区与对局',WHITE,14,True))
-        self.space=combo([('*','全部工作区')]+[(k,v['name']) for k,v in self.lib.list().items()])
+        self.space=combo([('*','全部工作区')])
+        for k,v in self.lib.list().items():self.space.addItem(v['name'],k)
         self.space.setMinimumContentsLength(9);self.space.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.space.setCurrentIndex(self.space.findData(self.lib.space));ll.addWidget(self.space)
         self.runs=QListWidget();ll.addWidget(self.runs,1)
-        self.meta=self.lib.list();tags=set();self.mapping={};source='sample'
+        self.meta=self.lib.list();tags=set();self.mapping={};self.run_names={};source='sample'
         for k,v in self.meta.items():
             db=self.lib.root/k/'遥测.sqlite3'
             with contextlib.closing(reader(db)) as c:
                 self.mapping[k]=(v['name'],db)
-                for r in c.execute('SELECT id,reason,started FROM runs ORDER BY id'):
-                    obj=check_item(self.runs,f"{v['name']}   ·   第 {r[0]:02} 局",(k,r[0]),k==self.lib.space)
-                    obj.setToolTip(display(r[1]+'   /   '+r[2]))
+                for r in sorted(recent_runs(c),key=lambda r:r['id']):
+                    num=r['id'];name=r['name']
+                    self.run_names[v['name'],num]=name
+                    title=v['name']+'   ·   '+display(f'第 {num:02} 局')+(' · '+name if name else '')
+                    obj=check_item(self.runs,'',(k,num),k==self.lib.space)
+                    obj.setText(title);obj.setToolTip(title+'\n'+r['reason']+'   /   '+r['started'])
                 tags.update(t[0] for t in c.execute('SELECT DISTINCT tag FROM latest'))
                 tags.update(t[0] for t in c.execute('SELECT DISTINCT tag FROM save_samples'))
                 if k==self.lib.space and not c.execute("SELECT 1 FROM latest WHERE kind='sample' LIMIT 1").fetchone() and c.execute('SELECT 1 FROM save_samples LIMIT 1').fetchone():source='save'
@@ -101,7 +109,7 @@ class Experiment(QDialog):
         splitter.setSizes([265,1100]);splitter.setChildrenCollapsible(False)
         bar=row(7);vl.addLayout(bar)
         self.source=combo([('sample','探针与校准'),('save','自动存档')]);self.source.setCurrentIndex(self.source.findData(source))
-        self.tag=combo([('*TOTAL','全球合计'),('*AVG','国家均值')]+[(k,k+' '+NAMES.get(k,'')) for k in sorted(tags)])
+        self.tag=MetricMenu([('*TOTAL','全球合计'),('*AVG','国家均值')]+[(k,k+' '+NAMES.get(k,'')) for k in sorted(tags)],group=country,flat_limit=12)
         self.tag.setCurrentIndex(max(0,self.tag.findData(parent.tag or 'GER')))
         self.tag.setEditable(True);self.tag.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         self.tag.setMinimumContentsLength(8);self.tag.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
@@ -145,7 +153,7 @@ class Experiment(QDialog):
         self.common.setToolTip(choose('每个指标只保留所有已选对局都有该指标的日期。任一局完全缺失时，该指标没有共同日期。',
                                       'For each metric, keep only dates present in every selected run. A run with no values leaves no shared dates.'))
         self.mean_options.hide()
-        self.chart=Plot()
+        self.chart=Plot('experiments')
         vert=QSplitter(Qt.Orientation.Vertical);vl.addWidget(vert,1);vert.addWidget(self.chart)
         self.tabs=QTabWidget();vert.addWidget(self.tabs);vert.setSizes([410,235]);vert.setChildrenCollapsible(False)
         for key,title,columns in [('groups','工作区末值汇总',GROUP),('means','工作区均值对比',MEANS),('details','各局统计',DETAIL),('days','逐日汇总',DAY)]:
@@ -282,6 +290,8 @@ class Experiment(QDialog):
         if params['other']:metrics.append(('B',params['other'],stats['B']))
         for key in ('groups','details','days'):
             data=[dict(r,metric=slot+' · '+display(HEAD[field])) for slot,field,summary in metrics for r in summary[key]]
+            if key=='details':
+                for r in data:r['run_name']=self.run_names.get((r['space'],r['run']),'')
             self.fill_table(key,data)
         self.draw()
     def fill_table(self,key,data):
@@ -291,7 +301,7 @@ class Experiment(QDialog):
             for j,k in enumerate(columns):
                 value=r.get(k)
                 text=number(round(value,2)) if k=='relative' and value is not None else number(value)
-                o=Numeric(text if k in ('space','baseline') else display(text));o.setData(Qt.ItemDataRole.UserRole,value)
+                o=Numeric(text if k in ('space','baseline','run_name') else display(text));o.setData(Qt.ItemDataRole.UserRole,value)
                 o.setToolTip(display(str(value) if value is not None else '缺少数据'));tab.setItem(i,j,o)
         tab.setUpdatesEnabled(True);tab.setSortingEnabled(True);tab.sortItems(0,Qt.SortOrder.AscendingOrder)
     def replot(self,*_):
@@ -345,7 +355,7 @@ class Experiment(QDialog):
         if column!='mean':
             title+='   /   '+self.plot_value.currentText()+' · '+baseline
         if common:title+='   ·   '+self.common.text()
-        self.chart.setdata(series,'line' if curves else 'bar',title,monthly=monthly,color_cycle=len(spaces) if curves else 0,
+        self.chart.setdata(series,'line' if curves else 'bar',title,subject=country_subject(self.payload[0]["tag"],self),monthly=monthly,color_cycle=len(spaces) if curves else 0,
                            comparison={d:'\n'.join(lines) for d,lines in comparison.items()})
         explanations={
             'period':choose('先算每局有效日期的均值，再按局等权平均。','Average valid days per run, then give each run equal weight.'),
@@ -378,11 +388,14 @@ class Experiment(QDialog):
         series=[];kind='line';contexts=[]
         sources={(name,run):db for name,db,ids in self.selection for run in ids}
         def caption(slot,key):return slot+' · '+display(HEAD[key])
+        def run_title(ws,num):
+            name=self.run_names.get((ws,num))
+            return f'{ws} #{num}'+(' · '+name if name else '')
         if mode=='scatter':
             kind='scatter';title+='    X '+HEAD[field]+'    Y '+HEAD.get(other,'请选择 B')
             if other:
                 for ws,num,points in runs:
-                    series.append((ws+' #'+str(num),[(x,y,d) for d,x,y in points if x is not None and y is not None]))
+                    series.append((run_title(ws,num),[(x,y,d) for d,x,y in points if x is not None and y is not None]))
         elif mode=='line':
             for ws,num,points in runs:
                 for slot,key,_,idx in slots:
@@ -390,7 +403,7 @@ class Experiment(QDialog):
                     if scale and values:
                         lo=min(y for _,y in values);hi=max(y for _,y in values)
                         values=[(d,(y-lo)*100/(hi-lo) if hi!=lo else 50) for d,y in values]
-                    series.append((caption(slot,key)+' / '+ws+' #'+str(num),values))
+                    series.append((caption(slot,key)+' / '+run_title(ws,num),values))
                     contexts.append((sources[ws,num],num,p['tag']) if (ws,num) in sources and not p['tag'].startswith('*') else None)
         elif mode in ('band','n'):
             kind='band' if mode=='band' else 'line'
@@ -402,8 +415,8 @@ class Experiment(QDialog):
         else:
             kind='bar';value='final' if mode=='bar' else 'change'
             for slot,key,summary,_ in slots:
-                series.append((caption(slot,key),[(r['space']+' #'+str(r['run']),r.get(value)) for r in summary['details']]))
-        self.chart.setdata(series,kind,title,contexts)
+                series.append((caption(slot,key),[(run_title(r['space'],r['run']),r.get(value)) for r in summary['details']]))
+        self.chart.setdata(series,kind,title,contexts,subject=country_subject(p["tag"],self))
         ends={r.get('end') for _,_,summary,_ in slots for r in summary['details'] if r['n']}
         note=[]
         for slot,_,summary,_ in slots:
@@ -451,7 +464,7 @@ class Experiment(QDialog):
             if fmt=='png':
                 if not self.chart.snapshot().save(path,'PNG'):raise OSError('保存失败')
             elif fmt=='json':
-                output=dict(query=p,summary=stats,observations=[dict(space=s,run=r,points=pts) for s,r,pts in runs],columns=['date','A','B'])
+                output=dict(query=p,summary=stats,observations=[dict(space=s,run=r,run_name=self.run_names.get((s,r),''),points=pts) for s,r,pts in runs],columns=['date','A','B'])
                 if self.mode.currentData()=='means':output['workspace_means']=self.mean_result
                 transaction(path,output)
             self.note.setText(display('已保存  '+path))

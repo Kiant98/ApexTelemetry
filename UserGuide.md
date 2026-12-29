@@ -1,4 +1,66 @@
-# Apex Telemetry v1.5.4
+# Apex Telemetry v1.6.0
+
+## Equipment counts
+
+Individual observations show whole units, rounding halves away from zero. Net balance uses the displayed stockpile plus deployed minus required. Hover over the category table to see the signed reading before rounding, including small negative values shown as zero. Existing logs and databases retain their original precision. Archived unit allocations use the largest remainders to keep totals consistent by model. Averages, rates, manpower in thousands, normalized scores and estimated daily output can still have decimals.
+
+## Inspect AI priorities
+
+Select a country and open the AI tab. Live goals compare target and active divisions. Double-click a bilateral weight for its history. Older probes provide 11 fields. The extended probe adds nine strategy values and seven attitude weights. Missing values stay blank.
+
+Use an archived save to inspect factories assigned versus requested, production by equipment group, construction demand, army role targets and gaps, naval and air demand, actual template roles, battalions, estimated equipment coverage, diplomatic attitudes and saved strategy or plan records. Select an available numeric row for a history across saves. Inferred categories retain their original IDs.
+
+Search **Script candidates** by role or code in the base game or a selected local mod folder. Double-click to inspect conditions and sources. The TAG filter only screens simple rules. Candidates do not establish which triggers passed, which design was chosen or what the engine will do next.
+
+## Reading the charts
+
+**Extrema** labels the highest and lowest visible samples in each series, including candle highs and lows. Coincident values appear once. When space is tight, some labels are omitted. In the multi-country and war pickers, group countries by faction, major status, TAG initial or war side. Group checkboxes affect visible matches. Clearing deselects everyone. Choose chart aggregation separately and recalculate.
+
+Legends identify the subject and metric. Hover over a coalition point for the countries contributing to that metric on that date, the raw value and any scaled score or index. Double-click a chart or press **Ctrl+Enter** to keep a snapshot open while moving or minimizing the source window. Press **Esc** to close the snapshot.
+
+## Candlestick analysis
+
+Click **OHLC** on a populated date chart or focus it and press **Ctrl+K**. The window follows the source chart. Choose a series to inspect. Normalized values, workspace means and differences from a baseline retain the source chart's units. Select raw values first to inspect actual equipment counts.
+
+- Choose day, week, month (default), quarter or year. Seven-day weeks start on 1936.01.01 and continue across 365-day game years. Monthly inputs default to quarters and allow month, quarter or year.
+- Open, high, low and close are the first, highest, lowest and last observed values. Change is close minus open. Red indicates an increase, green a decrease, a dash an unchanged value and a hollow circle a single sample. Empty periods stay blank. Extremes between observations are unknown.
+- MA5, MA10 and MA20 average the last 5, 10 and 20 consecutive closes. Missing periods restart the calculation. Check sample counts and first and last dates for partial periods.
+- Drag across the chart to select complete periods. **Full range** clears the selection. Ctrl + wheel zooms. **Style** adjusts colors and body width. **Insights** summarizes net change, extremes, direction counts and the widest observed range.
+- Copy the chart or export the table. The grid also supports selected cells. Switch scatter plots, bars or numeric axes to a date chart to use OHLC.
+
+## Find an item in a long dropdown
+
+- The main **Production** and **Construction** selectors open with category names and counts. Expand **Army equipment → Artillery** to choose daily or cumulative output. Overlay metrics are grouped by topic, such as production bonuses and current industry.
+- Search by name, category or metric code. Separate terms with spaces, for example `artillery daily`, or enter `OUT_ARTILLERY`. Matching branches expand and their counts update as you type.
+- Use **Find current** to reveal the active item and **Collapse all** to return to the categories. Press ↓ to focus the results, ← / → to collapse or expand, Enter to select and Esc to cancel.
+- Long country lists group items by the first letter of the TAG. Save dates are grouped by year and month. Short lists remain directly selectable.
+
+## Customize chart styles
+
+1. Click **Style** in the upper right of a populated chart, or focus the chart and press **Ctrl+Shift+S**. Select a series from the list.
+2. Choose straight lines, smooth curves, steps or points only. Adjust the line pattern, width (0.5–12 px), markers, fill and opacity. Click the color button to enter a hex value, pick a preset or use automatic colors. Bar charts offer bar width controls. Scatter plots offer marker shape and size.
+3. Check the preview and click **Save**. **Apply to all series** copies the settings to the other series in this chart. **Reset series** restores the selected series only. **Cancel** discards all changes made since opening the dialog.
+
+For example, compare workspace averages with a dashed blue line for vanilla and a solid orange line for the mod. The app remembers styles by page, chart type and series name. Enlarged views, copied charts and PNG exports retain the styling. Smoothing changes how samples are connected and leaves the readings and statistics intact.
+
+## Shortcuts and chart controls
+
+Use **Ctrl + mouse wheel** over a chart to zoom around the pointer. Click the chart to focus it for keyboard commands.
+
+| Control | Action |
+|---|---|
+| Ctrl+Shift+S | Customize the current chart |
+| Ctrl+K | Open candlesticks on date charts |
+| Ctrl + plus or minus | Zoom around the center |
+| Ctrl+0 or click the zoom percentage | Restore the original axis range |
+| Arrow keys or right or middle drag | Pan the zoomed view |
+| Double-click or Ctrl+Enter | Toggle an enlarged snapshot. Esc returns to the original chart. |
+| Ctrl+C | Copy the current chart view |
+| Left drag | Select a visible date range on supported charts |
+
+Zoom preserves custom axes and the analysis range. The enlarged snapshot stays fixed while recording continues. Return to the main window for live data.
+
+In the main window, **F2** renames a run and **Shift+F2** renames the workspace. Use **Ctrl+Shift+E** for experiments and **Ctrl+Shift+I** for the AI API. Press **Ctrl+F1** or choose **Help → Shortcuts and chart controls** for a quick reference.
 
 ## Closing the window
 
@@ -77,18 +139,20 @@ Choose one of the two installation methods below.
 
 Visit the [Apex Telemetry open-source project](https://github.com/Kiant98/ApexTelemetry) and follow its instructions to download the installer from [the latest stable release](https://github.com/Kiant98/ApexTelemetry/releases/latest). Select **Observer** during setup, then enable **Apex Telemetry - Observer** in the launcher. **No Workshop subscription is required.**
 
-## Using v1.5.4
+## Using v1.6.0
 
 Start recording before launching the game. Allow at least one game week for data. Regular weekly snapshots were verified without `-debug` on 1.20.2.1. Debug mode provides additional logs.
 
-After recording stops, use File or Delete to remove a run or workspace. Check the run number, especially in Follow latest mode. Confirmation permanently removes records and their local archive folders, including reports and exports. Original game saves are preserved. Deleting the last workspace creates a blank baseline. Existing runs keep their numbers. New runs reuse the lowest available number. After deleting runs 4 and 5, the next run is 4. Follow latest uses creation order. Only retained runs count toward the limit.
+Choose **Manage → Rename workspace** or **Manage → Rename run**. Both actions are also available under **File** or by right-clicking a selector. You can rename during recording. Folder paths, run numbers, notes and saves stay unchanged. Use **Restore default** to show the original run label again.
+
+After recording stops, use File or Manage to remove a run or workspace. Check the run number, especially in Follow latest mode. Confirmation permanently removes records and their local archive folders, including reports and exports. Original game saves are preserved. Deleting the last workspace creates a blank baseline. Existing runs keep their numbers. New runs reuse the lowest available number. After deleting runs 4 and 5, the next run is 4. Follow latest uses creation order. Only retained runs count toward the limit.
 
 Add the MCP configuration to each client separately. AI access shows simultaneous sessions, last activity and call counts, refreshed every three seconds or on demand. Heartbeats are sent every 20 seconds. MCP sessions expire after 75 seconds of inactivity. HTTP entries show successful calls within five minutes. Client names are self-reported. The local Observer installation instructions below apply to the standalone distribution.
 
 Under **Edit → AI API**, leave **Start the API automatically after a restart or update** checked. Choose **Run in background** to keep access uninterrupted. Exiting pauses the API. After a restart or an update in the same folder, running MCP clients reconnect automatically. HTTP clients reappear on their next successful request. Stopping the API manually also disables automatic startup. The application remembers the last working fixed port. Reload an older MCP adapter once in your AI client to enable fast reconnection.
 
 
-[Full feature guide in Chinese](Apex%20Telemetry%20v1.5.4%20完整功能介绍.md) · [GitHub Releases](https://github.com/Kiant98/ApexTelemetry/releases)
+[Full feature guide in Chinese](Apex%20Telemetry%20v1.6.0%20完整功能介绍.md) · [GitHub Releases](https://github.com/Kiant98/ApexTelemetry/releases)
 
 ## First run
 

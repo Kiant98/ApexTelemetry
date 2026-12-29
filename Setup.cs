@@ -9,8 +9,8 @@ using System.Linq;
 using System.Reflection;
 using System.Collections.Generic;
 using System.Windows.Forms;
-[assembly:AssemblyVersion("1.5.4.0")]
-[assembly:AssemblyFileVersion("1.5.4.0")]
+[assembly:AssemblyVersion("1.6.0.0")]
+[assembly:AssemblyFileVersion("1.6.0.0")]
 [assembly:AssemblyCompany("Kiant")]
 [assembly:AssemblyProduct("Apex Telemetry")]
 class Setup : Form {
@@ -38,7 +38,7 @@ class Setup : Form {
         if(c is Button){((Button)c).FlatStyle=FlatStyle.Flat;c.Cursor=Cursors.Hand;}
     }
     void Translate(){
-        Text="Apex Telemetry 1.5.4 · "+tr("安装程序","Setup");
+        Text="Apex Telemetry 1.6.0 · "+tr("安装程序","Setup");
         lang.Text=tr("English","简体中文");
         subtitle.Text=tr("钢铁雄心 IV · 本地遥测工具     /     Kiant     /     GPL-3.0-only","Hearts of Iron IV · Local telemetry     /     Kiant     /     GPL-3.0-only");
         app.Text=tr("程序目录 · 请使用可写的独立文件夹，升级时保留数据","Application folder · Select a writable dedicated folder. Existing data is kept.");
@@ -71,7 +71,7 @@ class Setup : Form {
         FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;
         BackColor=Color.FromArgb(245,249,250);ForeColor=Color.FromArgb(24,51,60);
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        var heading=new Label(){Text="Apex Telemetry   1.5.4",Font=new Font("Segoe UI",19,FontStyle.Bold)};
+        var heading=new Label(){Text="Apex Telemetry   1.6.0",Font=new Font("Segoe UI",19,FontStyle.Bold)};
         Add(heading,28,18,490,43);Add(lang,552,22,108,34);Add(subtitle,30,66,630,27);
         Add(app,30,111,640,24);Add(dest,30,139,515,32);Add(browse,555,136,105,34);
         Add(observer,30,191,620,28);Add(probe,30,223,630,25);

@@ -5,9 +5,10 @@ from collections import defaultdict
 from app import safe
 from i18n import display
 from local_api import reader
-from probe import FIELDS,DIP,SAVE_KEYS,balances
+from probe import FIELDS,DIP,SAVE_KEYS,count_sample
 from labels import NAMES
 from analysis_core import desc
+from collector import recent_runs
 
 @contextlib.contextmanager
 def sheet(z,name,head):
@@ -30,6 +31,7 @@ def bundle(dest,groups,params,stop=lambda:False):
                 for ws,file,runs in groups:
                     with contextlib.closing(reader(file)) as c:
                         c.set_progress_handler(lambda:int(stop()),10000);c.execute('BEGIN')
+                        run_names={r['id']:r['name'] for r in recent_runs(c)}
                         for run in runs:
                             if stop():raise InterruptedError()
                             sql=f"""WITH ranked AS (SELECT tag,stamp,{idx} key,row_number() OVER(PARTITION BY tag ORDER BY stamp DESC,{idx} DESC) rn
@@ -38,13 +40,13 @@ def bundle(dest,groups,params,stop=lambda:False):
                                 AND t.tag=x.tag AND t.run=? WHERE x.rn=1 ORDER BY t.tag"""
                             n=0
                             for tag,date,data,code in c.execute(sql,[run,*bounds,run]):
-                                v=balances(json.loads(data));n+=1
+                                v=count_sample(json.loads(data));n+=1
                                 add([ws,run,tag,v.get('name') or NAMES.get(tag,''),date,'save' if archive else code,*[v.get(k) for k in fields]])
                                 for k in fields:
                                     if v.get(k) is not None:stats[ws,tag,k].append((date,v[k]))
                             t0,t1,count=c.execute(f'SELECT min(stamp),max(stamp),count(*) FROM {source} WHERE run=? {where} {window}',[run,*bounds]).fetchone()
                             start,reason,bad=c.execute('SELECT started,reason,bad FROM runs WHERE id=?',(run,)).fetchone()
-                            index.append([ws,run,reason,start,params['source'],t0,t1,count,n,bad])
+                            index.append([ws,run,reason,start,params['source'],t0,t1,count,n,bad,run_names.get(run,'')])
                             if archive:continue
                             for t,tag,action,to in c.execute(f"SELECT stamp,tag,code,json_extract(data,'$.target') FROM records WHERE run=? AND kind='war' {window} ORDER BY id",[run,*bounds]):
                                 wars.append([ws,run,t,tag,action,to])
@@ -57,7 +59,7 @@ def bundle(dest,groups,params,stop=lambda:False):
                 for (ws,tag,k),pairs in sorted(stats.items()):
                     ds,values=zip(*pairs);s=desc(values)
                     add([ws,tag,k,FIELDS[k][1],min(ds),max(ds),*[s[f] for f in ('n','mean','median','low','high','sd')]])
-            with sheet(z,'03 对局目录',['工作区','局号','备注','建局时间','来源','首个样本','最后样本','快照数','国家数','全局异常数']) as add:
+            with sheet(z,'03 对局目录',['工作区','局号','备注','建局时间','来源','首个样本','最后样本','快照数','国家数','全局异常数','对局名称']) as add:
                 for r in index:add(r)
             if not archive:
                 with sheet(z,'04 各国最后外交战略',['工作区','局号','来源国','目标国','日期',*DIP.values()]) as add:

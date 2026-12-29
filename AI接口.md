@@ -1,4 +1,4 @@
-# Apex Telemetry 1.5.4 · AI 工具接入
+# Apex Telemetry 1.6.0 · AI 工具接入
 
 先双击 `ApexTelemetry.exe`，右下角显示本机地址即可查询。接口关闭时桌面窗口仍可独立使用。窗口关闭后采集和接口同时停止。所有查询只读，不提供修改游戏、执行脚本或任意 SQL 的入口。
 
@@ -36,7 +36,7 @@ Invoke-RestMethod -Headers $auth -Uri "$base/country?tag=GER"
 | MCP 工具 | HTTP 路径 | 参数与含义 |
 |---|---|---|
 | `apex_status` | `status` | 当前工作区、已用和上限局数、当前对局、监听状态、日志文件名、异常提示、全库最大记录 ID。监听中不代表正在推进游戏 |
-| `apex_runs` | `runs` | `limit`。最近对局，`started` 是本机识别对局的时间，`bad` 是异常计数 |
+| `apex_runs` | `runs` | `limit`。最近对局，`name` 是自定义名称，未命名时为空字符串。`reason` 仍为原备注或分局原因。`started` 是本机识别对局的时间，`bad` 是异常计数 |
 | `apex_fields` | `fields` | 字段分组、中文名、是否比例、旧版字段和外交战略字典 |
 | `apex_countries` | `countries` | `run, offset, limit`。按 TAG 排序的国家摘要、来源和快照日期。返回 `total` 与 `items` |
 | `apex_country` | `country` | 必填 `tag`，可选 `run`。`country.sample` 为最近快照，`flags` 反映最后记录的标志，`build` 为最近建设行为 |
@@ -97,9 +97,13 @@ while True:
 
 ### 本机接口
 
+v1.6.0 按国家、采样时点将装备库存、现役、应配转为整件，余缺由三项整数计算。查询单个国家时，`country.sample.raw_counts` 可选对象保留受取整影响的字段及原值。历史点和多指标序列返回整件数，多局均值允许小数。旧工作区无需迁移。
+
+v1.6.0 的 `apex_dossier.tables` 新增生产分配、产线目标、建造需求、部队目标、海空需求、编制角色、外交态度、战略明细和计划记录。表名沿用中文键。按列名读取，保留未知类型编号，空值与零分开处理。脚本候选仅在桌面端读取本机目录。双边记录 `apex_diplomacy` 兼容原 11 项，扩展探针另提供 9 项战略值和 7 项态度权重。缺失的扩展字段不代表零。
+
 新增只读 `apex_dossier`，HTTP 路径为 `/api/v1/dossier?tag=GER&run=1&save_id=59`。省略 save_id 使用该局最新归档。返回 date、tag、summary 和 tables，表值依次为列名、行数组。按当前工作区编号读取，不能传入任意本地路径。事件接口的 event 类型含 code、action、option 和 index。新快照写入 *_NET，旧记录可通过桌面趋势页按公式补算。
 
-## v1.5.4 并发接入
+## v1.6.0 并发接入
 
 多个客户端可同时使用同一份本机 MCP 配置。每个进程在 initialize 时读取 clientInfo.name，并随机生成会话编号。工具名为客户端自报信息。心跳不计入调用次数。进程正常退出即注销，断开后最迟 75 秒过期。切换工作区会重启接口。所有客户端读当前工作区，切换或重连后先用 `apex_status` 确认当前对局。
 

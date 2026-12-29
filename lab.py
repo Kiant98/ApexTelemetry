@@ -6,7 +6,7 @@ from PySide6.QtCore import Qt,QThread,Signal,QTimer
 from PySide6.QtGui import QColor
 import time,statistics
 from table_export import choose_table,table_writer
-from graphs import Plot,number
+from graphs import country_subject,Plot,number
 from widgets import pick
 from multidata import collect,paired
 from probe import FIELDS,SAVE_KEYS
@@ -46,7 +46,7 @@ class Lab(QWidget):
         span.addWidget(button('统计',self.refresh));span.addWidget(button('重置',lambda:self.cut(*[(params or {}).get(k) or '' for k in ('start','end')])))
         self.note=label('',GRAY,12);self.note.setWordWrap(True);v.addWidget(self.note)
         split=QSplitter(Qt.Orientation.Vertical);v.addWidget(split,1)
-        self.chart=Plot();split.addWidget(self.chart);self.chart.interval.connect(self.cut);self.chart.setToolTip(display('在日期轴图中横向拖选时段'))
+        self.chart=Plot('lab');split.addWidget(self.chart);self.chart.interval.connect(self.cut);self.chart.setToolTip(display('在日期轴图中横向拖选时段'))
         self.tabs=QTabWidget();split.addWidget(self.tabs)
         self.daily=table([]);self.matrix=table([]);self.stats=table([])
         for tab,title in [(self.daily,'逐日数值'),(self.matrix,'相关矩阵'),(self.stats,'指标统计')]:
@@ -138,7 +138,7 @@ class Lab(QWidget):
         params=self.params or self.live()
         groups=params['groups']
         ctx=(groups[0][1],groups[0][2][0],params['tag']) if len(groups)==1 and len(groups[0][2])==1 else None
-        self.chart.setdata(series,style,('X  '+HEAD[horizontal]) if horizontal else '',ctx)
+        self.chart.setdata(series,style,self.mode.currentText()+(' · X  '+HEAD[horizontal] if horizontal else ''),ctx,subject=country_subject(params['tag'],self))
         info=[f'{len(self.data)} 天']
         if absent:info.append(f'{absent} 项缺测')
         if kind=='scale':info.append('各列缩放至 0–100，常量置于 50')
@@ -190,7 +190,7 @@ class Lab(QWidget):
         except (OSError,ValueError) as e:QMessageBox.warning(self,display('导出失败'),display(str(e)))
 
 def show_lab(win,params,keys):
-    d=QDialog(win);d.setWindowTitle(display('多指标分析   /   '+params['tag']))
+    d=QDialog(win);d.setWindowFlag(Qt.WindowType.WindowMinMaxButtonsHint);d.setWindowTitle(display('多指标分析   /   '+params['tag']))
     geo=QApplication.primaryScreen().availableGeometry();d.resize(min(1320,geo.width()-18),min(865,geo.height()-60))
     lay=QVBoxLayout(d)
     n=sum(len(runs) for _,_,runs in params['groups'])

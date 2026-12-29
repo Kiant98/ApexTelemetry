@@ -74,7 +74,8 @@ class TestTelemetry(unittest.TestCase):
         self.append(self.ai,prefix+'GER ordered 0/1(60) arms_factory\n')
         self.assertEqual(self.worker.poll(),3)
         row=self.overview()['rows'][0]
-        self.assertEqual(row['sample']['INF'],-1.25)
+        self.assertEqual(row['sample']['INF'],-1)
+        self.assertEqual(row['sample']['raw_counts']['INF'],-1.25)
         self.assertEqual(row['flags'],['fuel_crisis'])
         self.assertEqual(row['build']['action'],'zero')
         self.append(self.game,prefix+'APEX_PHASE1_FLAG_CLEAR TAG=GER FLAG=fuel_crisis\n')

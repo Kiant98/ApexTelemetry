@@ -111,13 +111,66 @@ def balances(d):
         stock,used,need=d.get(k),d.get(k+'_USED'),d.get(k+'_NEED')
         if None not in (stock,used,need):d[k+'_NET']=round(stock+used-need,8)
     return d
+# Probe logs and saves may contain signed fractional equipment. Keep those
+# values in storage and convert only a country snapshot, never an aggregate.
+COUNT_KEYS=set("""DIV WANT SHIPS SUBS CARRIERS ALL_PLANES BATTALIONS FOES
+    CIV MIL DOCK CIV_AV MIL_AV DOCK_AV STATES INFRA HUBS TECH SLOTS BOMB_STATES
+    TRAINS CONVOY TRAIN_NEED TRUCK_NEED TANK TANK_USED""".split())
+COUNT_KEYS.update(k for k,(group,_,_) in FIELDS.items()
+                  if group=='装备' or k.startswith(('OUT_','BUILT_')))
+
+
+def whole_count(value):
+    """Nearest whole unit, halves away from zero (also SQLite round)."""
+    if not isinstance(value,float):return value
+    return int(value+0.5) if value>=0 else -int(-value+0.5)
+
+
+def count_sample(d,retain_raw=False,metrics=None):
+    """Prepare a decoded snapshot. Compute fractional rates before rounding."""
+    # Fast path for long multi-country comparisons requesting just a few
+    # independent counters. Net and coverage depend on other fields.
+    if metrics is not None and not retain_raw and not any(k=='ARMY_EQUIP_RATE' or k.endswith('_NET') for k in metrics):
+        for key in metrics:
+            if key in COUNT_KEYS and key in d:d[key]=whole_count(d[key])
+        return d
+    balances(d)
+    raw={}
+    for key in COUNT_KEYS.intersection(d):
+        value=d[key]
+        if isinstance(value,float):
+            d[key]=whole_count(value)
+            if retain_raw and value!=d[key]:raw[key]=value
+    # A displayed balance must equal the sum of its displayed components.
+    for k in NET_KEYS:
+        net=k+'_NET'
+        if net not in d:continue
+        stock,used,need=d.get(k),d.get(k+'_USED'),d.get(k+'_NEED')
+        if None in (stock,used,need):continue
+        value=stock+used-need
+        if retain_raw and value!=d[net]:raw.setdefault(net,d[net])
+        d[net]=value
+    if raw:d['raw_counts']=raw
+    return d
+
+
 CATEGORIES={k:category(k,g,l) for k,(g,l,v) in FIELDS.items()}
 DIP = dict(prepare_for_war='备战',declare_war='宣战',conquer='征服',invade='登陆',
            antagonize='敌对',befriend='交好',protect='保护',alliance='结盟',contain='遏制',
            support='支持',send_volunteers_desire='志愿军')
+BASE_DIP=tuple(DIP)
+EXTRA_DIP=dict(consider_weak='视为弱国',ignore='忽视',ignore_claim='忽视宣称',influence='施加影响',
+               occupation_policy='占领政策',dont_defend_ally_borders='不防守盟国边界',
+               force_defend_ally_borders='强制防守盟国边界',activate_crypto='启用破译',decrypt_target='破译目标')
+ATTITUDES=dict(allied='盟友权重',friendly='友善权重',hostile='敌对权重',neutral='中立权重',
+               outraged='愤怒权重',protective='保护权重',threatened='受威胁权重')
+DIP.update(EXTRA_DIP)
+DIP.update({f'attitude_{k}_weight':name for k,name in ATTITUDES.items()})
+# Compact fixed wire keys keep both log records below the engine's line budget.
+EXTRA_WIRE=dict(zip('ABCDEFGHIJKLMNOP',(*EXTRA_DIP,*(f'attitude_{k}_weight' for k in ATTITUDES)),strict=True))
 TARGETS = 'GER SOV ENG USA JAP ITA FRA CHI'
 NAME = 'apex_telemetry'
-DESCRIPTOR = '''version="1.5.4"
+DESCRIPTOR = '''version="1.6.0"
 tags={ "Utilities" }
 name="Apex Telemetry - Observer"
 supported_version="1.20.*"
@@ -158,13 +211,16 @@ def make_probe(targets=TARGETS, interval='daily', diplomacy='weekly'):
         body.append(f'log = "AXT1 S TAG=[This.GetTag] PART={i}/{len(packets)} '+ ' '.join(parts)+suffix+'|END"')
     rel=[]
     for t in tags:
-        data=' '.join(f'{k}=[?ai_strategy_{k}@{t}]' for k in DIP)
-        rel.append(f'if = {{ limit = {{ NOT = {{ tag = {t} }} country_exists = {t} }} log = "AXT1 D TAG=[This.GetTag] TO={t} {data} |END" }}')
+        data=' '.join(f'{k}=[?ai_strategy_{k}@{t}]' for k in BASE_DIP)
+        extra=' '.join(f'{short}=[?ai_{"" if k.startswith("attitude_") else "strategy_"}{k}@{t}]' for short,k in EXTRA_WIRE.items())
+        rel.extend([f'if = {{ limit = {{ NOT = {{ tag = {t} }} country_exists = {t} }}',
+                    f'    log = "AXT1 X TAG=[This.GetTag] TO={t} {extra} |END"',
+                    f'    log = "AXT1 D TAG=[This.GetTag] TO={t} {data} |END"', '}'])
     hooks={interval:body}
     if rel:
         hooks.setdefault(diplomacy,[]).extend(['if = { limit = { is_ai = yes }']+['    '+x for x in rel]+['}'])
     # on_daily/weekly/monthly already execute at country scope. No world loop.
-    out=['# Apex Telemetry 1.5.4 | country scope | observer only','on_actions = {']
+    out=['# Apex Telemetry 1.6.0 | country scope | observer only','on_actions = {']
     for hook,code in [('on_declare_war','DECLARE'),('on_war_relation_added','JOIN'),('on_capitulation','CAPITULATE'),('on_peaceconference_ended','CONFERENCE')]:
         target='' if code=='CONFERENCE' else ' TO=[From.GetTag]'
         out.append(f'    {hook} = {{ effect = {{ log = "AXT1 W TAG=[Root.GetTag] ACTION={code}{target} |END" }} }}')

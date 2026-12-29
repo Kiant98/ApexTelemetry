@@ -5,7 +5,7 @@ from urllib.parse import urlsplit,parse_qs,unquote
 import time,unicodedata
 from collector import dashboard, unpack,has_archive,recent_runs,metric_sql
 from contract import OPS, PORT, PREFIX, KEY, VERSION, openapi, api_marker
-from probe import FIELDS,DIP,CATEGORIES,balances
+from probe import FIELDS,DIP,CATEGORIES,count_sample
 from labels import NAMES
 
 def reader(db):
@@ -71,8 +71,7 @@ def query(c,op,args,state):
               FROM records WHERE run=? AND kind='sample' AND tag=?"""+clause+") SELECT stamp,data FROM obs WHERE n=1 ORDER BY stamp DESC LIMIT ?"
         items=[]
         for stamp,data in c.execute(sql,(run,tag,limit)):
-            snapshot=json.loads(data)
-            if 'ARMY_EQUIP_RATE' in fields:balances(snapshot)
+            snapshot=count_sample(json.loads(data),metrics=fields)
             items.append(dict(time=stamp,values={k:snapshot.get(k) for k in fields}))
         return dict(result,tag=tag,items=items[::-1])
     if op in ('saves','save_country','dossier'):

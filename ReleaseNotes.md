@@ -1,6 +1,16 @@
-# Apex Telemetry v1.5.4
+# Apex Telemetry v1.6.0
 
-## Stable release · 2026-12-29 · Changes since v1.5.3
+## v1.6.0 Stable · 2026-12-29
+
+- **AI priorities**　Compare assigned and target factories, active and requested divisions by role, templates, and air and naval demand. Inspect candidate designs, plans and conditions in base-game or mod scripts. A candidate does not establish that the AI selected it.
+- **War and country comparisons**　Group countries by side, faction, major status or TAG initial. Legends identify subjects and metrics. Hover for the contributing countries on each date, raw values and normalized scores.
+- **Charts and candlesticks**　Press Ctrl+K for daily through yearly OHLC periods and moving averages. Label visible extremes, zoom with Ctrl+wheel, customize line styles and double-click for independent snapshots.
+- **Equipment counts**　Stockpiles, deployed and required equipment use whole units. Net balance uses the three displayed counts. Hover for signed raw readings. Unit allocations reconcile with model totals. Rates, averages and estimated daily output retain decimals.
+- **Workspaces and integrations**　Rename workspaces and runs, browse grouped selectors and query nine new AI tables over HTTP or MCP. Observer adds nine strategy values and seven attitude weights for a total of 27 bilateral fields.
+
+**Upgrade**　Stop recording, exit the desktop app and install in the same folder to keep workspaces, runs and saves. For GitHub installations, select Observer in Setup or update it in the collection settings. Workshop users should enable only the Workshop mod and reinstall the bundled desktop app once the Workshop update is available. Restart the game after updating the probe. Older logs still work but cannot supply the 16 new fields retroactively.
+
+## v1.5.4 stable release · 2026-12-29 · Changes since v1.5.3
 
 - **Workspace means**　Compare daily or monthly mean curves across workspaces. Each valid run has equal weight. Hover to see values and run counts. Compare A and B, filter shared dates or months and plot differences from a baseline. Summary bars show period means, mean final values or mean changes.
 - **AI connections**　Remember API startup preferences and fixed ports. Running MCP clients reconnect when the desktop app reopens in the same folder. HTTP clients reappear on the next authenticated request. Closing the app completely pauses access.
@@ -40,7 +50,7 @@ Add the MCP configuration to each client separately. AI access shows simultaneou
 
 A local desktop application for single-player observers and mod developers. Archive playthroughs, compare countries and factions, and investigate shifts in industry, equipment, manpower and deployed forces. Each workspace holds up to 20 runs.
 
-[Full feature guide in Chinese](Apex%20Telemetry%20v1.5.4%20完整功能介绍.md) · [GitHub Releases](https://github.com/Kiant98/ApexTelemetry/releases)
+[Full feature guide in Chinese](Apex%20Telemetry%20v1.6.0%20完整功能介绍.md) · [GitHub Releases](https://github.com/Kiant98/ApexTelemetry/releases)
 
 ## Changes
 

@@ -38,6 +38,55 @@ class ArchiveTest(unittest.TestCase):
         os.utime(self.source,(1300000000+self.seq,1300000000+self.seq))
         self.seq+=1
     seq=0
+    def test_rename_and_reuse(self):
+        ident=self.lib.space
+        folder=self.lib.path
+        first=self.rec.start('original note',name='initial name')
+        self.write(sample())
+        self.rec.capture(force=True)
+        self.rec.capture(force=True)
+        before={p:p.read_bytes() for p in record_paths(folder)}
+        self.assertTrue(before)
+        self.lib.rename(ident,'  Baseline / A  ')
+        self.lib.rename(ident,' Run 甲 ',first)
+        self.assertEqual(self.rec.active,first)
+        self.assertEqual(self.lib.path,folder)
+        self.assertEqual(self.lib.meta['name'],'Baseline / A')
+        row=query(self.rec.c,'runs',{}, {})['items'][0]
+        self.assertEqual((row['id'],row['name'],row['reason']),(first,'Run 甲','original note'))
+        self.rec.finish()
+        self.rec.close()
+        lib=Library(self.lib.legacy,self.root)
+        self.assertEqual(lib.meta['name'],'Baseline / A')
+        self.open()
+        self.assertEqual(dashboard(self.rec.c,0)['runs'][0]['name'],'Run 甲')
+        self.assertEqual({p:p.read_bytes() for p in record_paths(folder)},before)
+        self.assertEqual(read(folder/'第 01 局'/'对局信息.json')['note'],'original note')
+        self.rec.start('second');self.rec.finish()
+        self.lib.rename(ident,None,first)
+        self.assertEqual(dashboard(self.rec.c,0)['runs'][1]['name'],'')
+        self.lib.rename(ident,'renamed',first)
+        self.assertEqual(dashboard(self.rec.c,0)['run'],2)
+        self.rec.close()
+        self.lib.remove(ident,first)
+        self.open()
+        self.assertEqual(self.rec.start('third'),first)
+        self.assertEqual(dashboard(self.rec.c,0)['runs'][0]['name'],'')
+
+    def test_reject_invalid_names(self):
+        ident=self.lib.space
+        self.rec.start(name='initial')
+        self.rec.finish()
+        self.lib.create('Control')
+        with self.assertRaises(ValueError):self.lib.rename(ident,'stale')
+        self.lib.select(ident)
+        for name in (' ','a'*65,'CONTROL','line\nbreak'):
+            with self.assertRaises(ValueError):self.lib.rename(ident,name)
+        for name,run in [(' ',1),('a'*101,1),('x',True),('x',7)]:
+            with self.assertRaises(ValueError):self.lib.rename(ident,name,run)
+        self.assertEqual(dashboard(self.rec.c,0)['runs'][0]['name'],'initial')
+        self.assertEqual(self.lib.meta['name'],'原版基线')
+
     def test_delete(self):
         first=self.lib.space
         self.rec.start('first')

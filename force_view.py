@@ -5,12 +5,12 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QApplication,QWidget,QDialog,QVBoxLayout,QTabWidget,QLineEdit,QComboBox,
     QHeaderView,QCheckBox,QFileDialog,QMessageBox,QProgressDialog,QAbstractItemView)
-from probe import FIELDS,NET_KEYS
+from probe import FIELDS,NET_KEYS,whole_count
 from army_equipment import probe_coverage
 from labels import NAMES
 from local_api import reader
 from desktop import label,button,combo,cell,table,box,row,WHITE,GRAY,MINT,AMBER
-from graphs import Plot,number
+from graphs import Plot,number,country_subject
 from formation_data import frames,changes,totals,ratio,delta
 from table_export import choose_table,table_writer
 
@@ -25,7 +25,7 @@ HEAD=['编制名称','师数','变化','人员满编率','陆军师齐装率（�
 def template_row(r):
     return [r['name'],number(r['count']),change(r['change']),pct(r['fill']),pct(r.get('equipment_fill')),number(r['previous']),change(r['fill_change'],'百分点'),
             number(r['people']),number(r['required']),number(r['shortage']),number(r['full']),r['owner'] or '—',r['id'],
-            number(r.get('equipment_ready')),number(r.get('equipment_need'))]
+            number(whole_count(r.get('equipment_ready'))),number(whole_count(r.get('equipment_need')))]
 
 def equipped(shot):
     pair=probe_coverage(shot,NET_KEYS)
@@ -33,7 +33,7 @@ def equipped(shot):
 EQUIP=[k for k,(g,l,v) in FIELDS.items() if l.endswith('库存') and g in ('装备','燃油与运输','旧版校准')]
 def gear_stats(shot,k):
     stored=shot.get(k);used=shot.get(k+'_USED');need=shot.get(k+'_NEED')
-    return stored,used,need,ratio(used,need),ratio(stored,need),ratio(stored,used)
+    return whole_count(stored),whole_count(used),whole_count(need),ratio(used,need),ratio(stored,need),ratio(stored,used)
 def setup_grid(headers,widths):
     tab=table(headers);tab.setWordWrap(False)
     tab.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
@@ -83,7 +83,7 @@ class Forces(QWidget):
         trend=QWidget();t=QVBoxLayout(trend);t.setContentsMargins(0,6,0,0);t.setSpacing(3)
         from metric_menu import MetricMenu
         self.curve=MetricMenu();self.curve.setMinimumContentsLength(10)
-        t.addWidget(self.curve);self.plot=Plot();t.addWidget(self.plot,1);self.tabs.addTab(trend,display('变化趋势'))
+        t.addWidget(self.curve);self.plot=Plot('force_view');t.addWidget(self.plot,1);self.tabs.addTab(trend,display('变化趋势'))
         self.hint=label('',AMBER,12);self.hint.setWordWrap(True);v.addWidget(self.hint)
         self.search.textChanged.connect(self.list_units);self.idle.toggled.connect(self.list_units)
         self.base.currentIndexChanged.connect(self.render);self.curve.currentIndexChanged.connect(self.draw);self.tabs.currentChanged.connect(self.message)
@@ -146,7 +146,7 @@ class Forces(QWidget):
         for k in self.keys:
             stock,used,need,fill,rate,cover=gear_stats(self.last,k)
             gap=delta(need,used)
-            gear.append([FIELDS[k][1][:-2],pct(rate),pct(fill),number(stock),change(delta(stock,prior.get(k))),number(used),number(need),
+            gear.append([FIELDS[k][1][:-2],pct(rate),pct(fill),number(stock),change(delta(stock,whole_count(prior.get(k)))),number(used),number(need),
                          number(max(0,gap) if gap is not None else None),pct(cover)])
         fill_grid(self.equipment,gear,(1,2))
         old=self.curve.currentData()
@@ -210,7 +210,7 @@ class Forces(QWidget):
         summaries=[(r['date'],totals(r['groups'])) for r in tail]
         if key=='equipment_rate' or key.startswith('q:'):
             self.cover_lines=self.coverage_series(tail,key)
-            self.plot.setdata(self.cover_lines,title=self.curve.currentText(),context=self.key[:3] if self.key else None)
+            self.plot.setdata(self.cover_lines,title=self.curve.currentText(),context=self.key[:3] if self.key else None,subject=country_subject(self.tag,self))
             self.hint.setText(self.cover_note)
             return
         if key=='all':
@@ -236,7 +236,7 @@ class Forces(QWidget):
                 val=(r['count'] if r else 0) if key.startswith('c:') else (100*r['fill'] if r and r['fill'] is not None else None)
                 points.append((rec['date'],val))
             series=[('满编率 %' if key.startswith('f:') else '编制师数',points)]
-        self.plot.setdata(series,title=self.curve.currentText(),context=self.key[:3] if self.key else None)
+        self.plot.setdata(series,title=self.curve.currentText(),context=self.key[:3] if self.key else None,subject=country_subject(self.tag,self))
         self.hint.setText(display('各编制按存档编号区分。快照和存档采样频率不同，单个数据点无法计算变化。'))
     def export(self):
         coverage=self.tabs.currentIndex()==self.tabs.count()-1 and (self.curve.currentData() or '').startswith(('equipment_rate','q:'))
@@ -283,12 +283,15 @@ def present(win,items,tag):
     rows=[item for item in items if item.get('report',{}).get('countries') and any('formations' in v for v in item['report']['countries'].values())]
     if not rows:QMessageBox.information(win,display('陆军建设'),display('没有可识别的编制记录，请检查所选存档。'));return
     rows.sort(key=lambda item:item['report'].get('date',''))
-    d=QDialog(win);d.setWindowTitle(display('陆军建设   /   独立存档对照'))
+    d=QDialog(win);d.setWindowFlag(Qt.WindowType.WindowMinMaxButtonsHint);d.setWindowTitle(display('陆军建设   /   独立存档对照'))
     geo=QApplication.primaryScreen().availableGeometry();d.resize(min(1230,geo.width()-18),min(830,geo.height()-60))
     v=QVBoxLayout(d);bar=row();v.addLayout(bar)
-    nations=combo([(k,k+' '+NAMES.get(k,'')) for k in sorted({k for item in rows for k in item['report']['countries']})])
+    from metric_menu import MetricMenu
+    from metric_groups import calendar,country
+    nations=MetricMenu([(k,k+' '+NAMES.get(k,'')) for k in sorted({k for item in rows for k in item['report']['countries']})],group=country,flat_limit=12)
     nations.setCurrentIndex(max(0,nations.findData(tag)));bar.addWidget(nations)
-    archive=combo([(i,r['report'].get('date','')+'   /   '+Path(r['path']).name) for i,r in enumerate(rows)])
+    archive=MetricMenu([(i,r['report'].get('date','')+'   /   '+Path(r['path']).name) for i,r in enumerate(rows)],group=calendar,flat_limit=12)
+    archive.setMinimumContentsLength(20)
     archive.setCurrentIndex(len(rows)-1);bar.addWidget(archive,1)
     v.addWidget(label('只比较同一对局标识下不晚于所选日期的存档。未识别对局标识时，外部文件独立展示。',GRAY,12))
     panel=Forces(win,True);v.addWidget(panel,1)

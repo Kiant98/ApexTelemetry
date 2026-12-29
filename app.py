@@ -30,8 +30,8 @@ def record_rows(c,run,kind,tag):
         data=dict(row)
         data.update(json.loads(row['data']))
         if kind=='sample':
-            from probe import balances
-            balances(data)
+            from probe import count_sample
+            count_sample(data)
         yield [data.get(k) for k in fields]
 
 def export(c,run,kind,tag,stream):

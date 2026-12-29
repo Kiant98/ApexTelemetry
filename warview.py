@@ -13,17 +13,20 @@ from PySide6.QtWidgets import QTabWidget
 
 def show_wars(win):
     dlg=Wars(win)
-    try:dlg.exec()
-    finally:dlg.timer.stop();dlg.deleteLater()
+    dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+    dlg.finished.connect(dlg.timer.stop)
+    dlg.show()
 
 class Wars(QDialog):
     def __init__(self,win):
-        super().__init__(win);self.win=win;self.rev=None;self.items=[]
+        super().__init__(win);self.win=win;self.db=win.opts.db;self.setWindowFlag(Qt.WindowType.WindowMinMaxButtonsHint);self.rev=None;self.items=[]
         geo=QApplication.primaryScreen().availableGeometry();self.resize(min(1350,geo.width()-20),min(825,geo.height()-55))
         self.setWindowTitle(display('战争记录   /   '+win.lib.meta['name']))
         lay=QVBoxLayout(self);bar=row();lay.addLayout(bar)
         bar.addWidget(label('战争记录',WHITE,19,True))
-        self.run=combo([(0,'跟随最新对局')]+[(r['id'],f"第 {r['id']:02} 局") for r in win.world['runs']]);bar.addWidget(self.run)
+        self.run=combo([(0,'跟随最新对局')]);bar.addWidget(self.run)
+        for r in win.world['runs']:
+            self.run.addItem(display(f"第 {r['id']:02} 局")+(' · '+r['name'] if r.get('name') else ''),r['id'])
         self.run.setCurrentIndex(max(0,self.run.findData(win.runs.currentData() or 0)))
         self.tag=QLineEdit();self.tag.setPlaceholderText(display('国家 TAG · 留空看全部'));self.tag.setClearButtonEnabled(True);self.tag.setMaxLength(3)
         bar.addWidget(self.tag,1)
@@ -45,6 +48,7 @@ class Wars(QDialog):
         self.tag.textChanged.connect(self.refresh);self.run.currentIndexChanged.connect(self.refresh)
         self.timer=QTimer(self);self.timer.timeout.connect(self.refresh);self.timer.start(1200);self.refresh()
     def refresh(self,*_):
+        if self.win.opts.db!=self.db or getattr(self.win,"stopped",False):self.close();return
         tag=self.tag.text().strip().upper()
         run=self.run.currentData() or (self.win.world['runs'][0]['id'] if self.win.world['runs'] else 0)
         key=(run,self.win.feed.rev,tag)

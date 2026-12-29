@@ -1,4 +1,4 @@
-version="1.5.4"
+version="1.6.0"
 tags={ "Utilities" }
 name="Apex Telemetry - Observer"
 supported_version="1.20.*"

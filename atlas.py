@@ -12,6 +12,8 @@ from dossier import extract
 from local_api import reader
 from experiments import Numeric
 from probe import FIELDS
+from metric_menu import MetricMenu
+from metric_groups import calendar
 
 ROLE=Qt.ItemDataRole.UserRole
 class Sortable(Numeric):
@@ -60,7 +62,7 @@ class Read(QThread):
 class Atlas:
     def __init__(self,w):
         self.w=w;self.pages=[];self.worker=None;self.pending=None;self.local=None
-        self.source=combo([]);self.source.setMinimumContentsLength(13)
+        self.source=MetricMenu(group=calendar,flat_limit=12);self.source.setMinimumContentsLength(13)
         self.source.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.source.currentIndexChanged.connect(self.refresh)
         self.last=None;self.loaded=None
@@ -97,6 +99,7 @@ class Atlas:
             if self.local:self.source.addItem(display(Path(self.local).name),self.local)
             self.latest=self.source.itemData(1) if files else None
             self.source.setCurrentIndex(max(0,self.source.findData(old)));self.source.blockSignals(False)
+            self.source.caption()
         path=self.source.currentData() or self.latest
         if not path or not Path(path).is_file():
             self.pending=None;p.clear('暂无对应归档。选择本地存档，或等待下一次自动存档。');return
@@ -195,7 +198,13 @@ class Panel(QWidget):
         self.trend.setVisible(key not in ('全局一次性事件','生产线','机构与型号','营连参数','舰船参数','飞机参数'))
         head=f"{d['date']}   ·   {d['tag']}    "
         note='双击表格行查看详细数值。横线表示存档未提供该字段。'
-        if '空军编队' in self.keys:
+        if self.keys[0] in ('生产分配','部队目标','编制角色','外交态度'):
+            from ai_intent import TRACK
+            from ai_view import describe
+            self.trend.setVisible(key in TRACK)
+            info,note=describe(key,raw)
+            head+=info
+        elif '空军编队' in self.keys:
             head+=f"联队 {s['wings']}   部署 {number(s['planes'])} / {number(s['plane_need'])}   估算满编 {number(s['air_fill'])}%   总数 {number(s['aircraft'])}"
             note='按原版常规联队 100 架、侦察及小型舰载联队 10 架估算，特殊编队可能有偏差。总数为已识别库存与部署之和。'
         elif '舰船' in self.keys:

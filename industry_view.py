@@ -14,7 +14,9 @@ from i18n import choose as tr,display
 from industry_data import PLANTS,base_cap
 from insights import paired
 from local_api import reader
-from probe import FIELDS
+from probe import FIELDS,COUNT_KEYS,whole_count
+from metric_menu import MetricMenu
+from metric_groups import industry,industry_filters
 
 FACTORIES=['CIV','MIL','DOCK']
 BUILDS=[k for k in FIELDS if k.startswith('BUILT_')]
@@ -50,6 +52,7 @@ def series(samples,key,rate=False):
         if key not in values:continue
         y=values[key]
         if not rate:
+            if key in COUNT_KEYS:y=whole_count(y)
             points[date]=round(100*y,6) if key.startswith('MOD_') else y
         elif last and y>=last[1] and ordinal(date)>last[0]:
             points[date]=(y-last[1])/(ordinal(date)-last[0])
@@ -77,7 +80,7 @@ class IndustryPanel(Panel):
         super().__init__(atlas,keys)
         self.building=keys[0]=='建筑汇总'
         self.token=None;self.samples=[];self.status=''
-        self.filter=compact(combo([]),tr(9,15))
+        self.filter=compact(MetricMenu(flat_limit=8),tr(9,15))
         self.filter.currentIndexChanged.connect(self.filter_changed)
         self.scope=compact(combo([('', '全部范围'),('核心','核心'),('非核心','非核心')]),6)
         self.scope.currentIndexChanged.connect(self.draw)
@@ -94,10 +97,10 @@ class IndustryPanel(Panel):
         layout.insertLayout(1,self.head)
         self.find.setMinimumWidth(55)
         compact(self.mode,tr(7,13))
-        self.plot=Plot()
+        self.plot=Plot('industry_view')
         self.plot.setMinimumHeight(148)
-        self.curve=compact(combo([]))
-        self.compare=compact(combo([]))
+        self.curve=compact(MetricMenu(group=industry))
+        self.compare=compact(MetricMenu(group=industry))
         self.chartbar=row(5)
         self.chartbar.addWidget(self.curve,1);self.chartbar.addWidget(self.compare,1)
         self.many=button(tr('多指标','Metrics'),self.more_metrics)
@@ -133,6 +136,7 @@ class IndustryPanel(Panel):
             key=FACTORIES[PLANTS.index(kind)] if kind in PLANTS else 'plants' if not kind else None
             if key:
                 with QSignalBlocker(self.curve):self.curve.setCurrentIndex(self.curve.findData(key))
+                self.curve.caption()
                 self.plot.axes={}
         self.draw()
 
@@ -183,10 +187,12 @@ class IndustryPanel(Panel):
         elif key=='类别汇总':options=[r[0] for r in rows]
         old=self.filter.currentData() if self.filter_mode==key else ''
         with QSignalBlocker(self.filter):
+            self.filter.group=industry_filters(key,rows)
             self.filter.clear();self.filter.addItem(tr('全部类型','All types'),'')
             for x in options:self.filter.addItem(display(x),x)
             self.filter.setCurrentIndex(max(0,self.filter.findData(old)))
         self.filter_mode=key
+        self.filter.caption()
         self.filter.setVisible(bool(options))
         self.scope.setVisible(key in ('省份建筑','建筑分布','受损建筑'))
 

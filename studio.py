@@ -1,6 +1,6 @@
 """Workspace toolbar, directory setup, multi-save inspector."""
 from i18n import display,choose
-import contextlib, hashlib, json, os, threading, queue, time
+import contextlib, hashlib, json, os, threading, queue, time, sqlite3
 from pathlib import Path
 from PySide6.QtCore import Qt,QTimer,QThread,Signal
 from PySide6.QtWidgets import (QApplication,QDialog,QLabel,QFormLayout,QLineEdit,QVBoxLayout,
@@ -9,7 +9,8 @@ from PySide6.QtWidgets import (QApplication,QDialog,QLabel,QFormLayout,QLineEdit
 from workspaces import Library,Recorder,MAX_RUNS,discover,paths,valid_path,record_paths,read,next_run_number
 from save_reader import cached,compare,METRICS,transaction
 from labels import NAMES,FLAGS
-from local_api import API
+from local_api import API,reader
+from collector import recent_runs
 
 class Feed:
     def __init__(self,opts):
@@ -71,9 +72,16 @@ class Studio:
         self.spaces.activated.connect(self.choose_space)
         self.create_btn=button('＋ 新建',self.new_space);bar.addWidget(self.create_btn)
         from PySide6.QtWidgets import QMenu
-        self.remove_btn=QPushButton(choose('删除','Delete'))
+        self.remove_btn=QPushButton(choose('管理','Manage'))
         self.remove_btn.setEnabled(False)
         options=QMenu(self.remove_btn)
+        self.rename_run=options.addAction(choose('重命名对局…','Rename run…'),lambda:self.edit_name(False))
+        self.rename_space=options.addAction(choose('重命名工作区…','Rename workspace…'),lambda:self.edit_name(True))
+        for widget,action in ((self.spaces,self.rename_space),(self.runs,self.rename_run)):
+            widget.setContextMenuPolicy(Qt.ContextMenuPolicy.ActionsContextMenu)
+            widget.addAction(action)
+            action.setEnabled(False)
+        options.addSeparator()
         self.delete_run=options.addAction(choose('删除对局…','Delete run…'),lambda:self.confirm_remove(False))
         self.delete_space=options.addAction(choose('删除工作区…','Delete workspace…'),lambda:self.confirm_remove(True))
         self.remove_btn.setMenu(options);bar.addWidget(self.remove_btn)
@@ -98,13 +106,16 @@ class Studio:
         self.spaces.clear()
         for key,meta in self.lib.list().items():
             self.spaces.addItem('  ·  '.join(filter(None,(meta['name'],meta['profile'],meta['version']))),key)
-            self.spaces.setItemData(self.spaces.count()-1,meta.get('notes',''),Qt.ItemDataRole.ToolTipRole)
+            self.spaces.setItemData(self.spaces.count()-1,'\n'.join(filter(None,(meta['name'],meta.get('notes','')))),Qt.ItemDataRole.ToolTipRole)
         self.spaces.setCurrentIndex(self.spaces.findData(self.lib.space))
+        self.spaces.setToolTip(self.spaces.currentText())
     def sync_bar(self):
         active=self.feed.active
         ready=self.feed.rev!=-1 and not self.feed.pending and self.feed.thread.is_alive()
         for b in (self.spaces,self.create_btn,self.detect_btn):b.setEnabled(ready and not active)
-        self.remove_btn.setEnabled(ready and not active)
+        self.remove_btn.setEnabled(ready)
+        self.rename_run.setEnabled(bool(ready and self.world.get('run')))
+        self.rename_space.setEnabled(ready)
         self.delete_run.setEnabled(bool(ready and not active and self.feed.count and self.world.get('run')))
         self.delete_space.setEnabled(ready and not active)
         self.capture_btn.setEnabled(ready and (bool(active) or self.feed.count<MAX_RUNS))
@@ -114,6 +125,46 @@ class Studio:
         if self.feed.error:
             self.status.setText(display('●  需要检查'))
             self.line.setText(display(self.feed.error))
+    def edit_name(self,workspace):
+        if self.feed.pending:return
+        ident=self.lib.space
+        run=None if workspace else self.world.get('run')
+        if not workspace and not run:return
+        if workspace:
+            title=choose('重命名工作区','Rename workspace')
+            original=self.lib.meta['name']
+        else:
+            item=next((r for r in self.world['runs'] if r['id']==run),None)
+            if not item:return
+            title=choose(f'重命名对局 · 第 {run} 局',f'Rename run #{run}')
+            original=item['name'] or item['reason']
+        d,l=dialog(self,title)
+        field=QLineEdit();field.setMaxLength(64 if workspace else 100)
+        field.setText(original);field.selectAll();l.addWidget(field)
+        note=label(choose('仅修改显示名称。工作区目录、对局编号、备注和存档保持不变。',
+                          'Only the display name changes. Folders, run numbers, notes and saves stay intact.'),GRAY,12)
+        note.setWordWrap(True);l.addWidget(note)
+        warning=label('',AMBER,12);warning.setWordWrap(True);l.addWidget(warning);warning.hide()
+        buttons=row();l.addLayout(buttons)
+        def save(reset=False):
+            try:self.lib.rename(ident,None if reset else field.text(),run)
+            except (ValueError,OSError,sqlite3.Error) as e:
+                warning.setText(str(e));warning.show();field.setFocus();return
+            if workspace:
+                self.feed.name=field.text().strip()
+                self.fill_spaces()
+            else:self.reload()
+            d.accept()
+        if not workspace and item['name']:
+            reset=button(choose('恢复默认名称','Restore default'),lambda:save(True))
+            reset.setAutoDefault(False);buttons.addWidget(reset)
+        buttons.addStretch()
+        cancel=button('取消',d.reject);cancel.setAutoDefault(False);buttons.addWidget(cancel)
+        ok=button(choose('保存','Save'),lambda:save());ok.setObjectName('main')
+        ok.setDefault(True);buttons.addWidget(ok)
+        field.setFocus()
+        try:d.exec()
+        finally:d.deleteLater()
     def confirm_remove(self,workspace):
         if self.feed.pending or self.feed.active or not self.remove_btn.isEnabled():return
         ident=self.lib.space
@@ -123,6 +174,9 @@ class Studio:
         title=choose('删除工作区','Delete workspace') if workspace else choose('删除对局','Delete run')
         target=self.lib.meta['name']+' / '+(choose(f'全部 {self.feed.count} 局',f'All {self.feed.count} runs')
                 if workspace else choose(f'第 {run} 局',f'Run {run}'))
+        if run:
+            name=next((r['name'] for r in self.world['runs'] if r['id']==run),'')
+            if name:target+=' · '+name
         msg=QMessageBox(self);msg.setIcon(QMessageBox.Icon.Warning)
         msg.setWindowTitle(title);msg.setTextFormat(Qt.TextFormat.PlainText)
         msg.setText(target+'\n'+str(path))
@@ -175,6 +229,7 @@ class Studio:
             with contextlib.closing(reader(self.opts.db)) as c:
                 next_id=next_run_number(c,self.lib.path)
             l.addWidget(label(f"{self.lib.meta['name']}   /   第 {next_id} 局",WHITE,17,True))
+            name=QLineEdit();name.setMaxLength(100);name.setPlaceholderText(choose('对局名称（可选）','Run name (optional)'));l.addWidget(name)
             note=QLineEdit();note.setPlaceholderText(display('本次测试备注（可选）'));l.addWidget(note)
             auto=QCheckBox(display('连续测试，检测到新开局或读档时自动分局'));auto.setChecked(True);l.addWidget(auto)
             logs=QCheckBox(choose('自动转存游戏日志（*.log）','Automatically archive game logs (*.log)'))
@@ -187,7 +242,7 @@ class Studio:
             msg=label('完全不开模组时仍可转存和分析存档，逐日国家快照需要启用 Observer。',AMBER)
             msg.setWordWrap(True);l.addWidget(msg);actions(d,l,'开始记录')
             if not d.exec():return
-            self.runs.setCurrentIndex(0);self.feed.submit('start',note.text(),auto.isChecked(),False,logs.isChecked())
+            self.runs.setCurrentIndex(0);self.feed.submit('start',note.text(),auto.isChecked(),False,logs.isChecked(),name.text())
         self.sync_bar()
     def detect(self):
         from app import home
@@ -244,7 +299,8 @@ class Inspector(QDialog):
         self.setMinimumSize(910,600)
         lay=QVBoxLayout(self);lay.setContentsMargins(16,14,16,14);lay.setSpacing(9)
         tools=row();lay.addLayout(tools)
-        self.source=combo([('*','全部工作区')]+[(k,v['name']) for k,v in self.lib.list().items()])
+        self.source=combo([('*','全部工作区')])
+        for k,v in self.lib.list().items():self.source.addItem(v['name'],k)
         self.source.setCurrentIndex(self.source.findData(self.lib.space));tools.addWidget(self.source)
         self.load_btn=button('读取归档',self.archived);tools.addWidget(self.load_btn)
         self.add_btn=button('＋ 选择本地存档',self.external);tools.addWidget(self.add_btn)
@@ -254,18 +310,19 @@ class Inspector(QDialog):
         self.csv=button('导出表格',lambda:self.export(False));tools.addWidget(self.csv)
         self.bundle=button('导出 JSON',lambda:self.export(True));tools.addWidget(self.bundle)
         self.progress=QProgressBar();self.progress.setMaximumHeight(10);self.progress.setTextVisible(False);self.progress.hide();lay.addWidget(self.progress)
-        self.files=table(['工作区','局号','日期','玩家','版本及校验码','国家','诊断','文件名'])
+        self.files=table(['工作区',choose('对局','Run'),'日期','玩家','版本及校验码','国家','诊断','文件名'])
         self.files.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.files.setMinimumHeight(110);lay.addWidget(self.files,2)
         self.files.horizontalHeader().setSectionResizeMode(4,QHeaderView.ResizeMode.ResizeToContents)
-        self.files.horizontalHeader().setSectionResizeMode(1,QHeaderView.ResizeMode.Fixed);self.files.setColumnWidth(1,58)
+        self.files.horizontalHeader().setSectionResizeMode(1,QHeaderView.ResizeMode.Interactive);self.files.setColumnWidth(1,140)
         self.files.itemSelectionChanged.connect(self.changed);self.files.currentCellChanged.connect(self.describe)
         tools=row();lay.addLayout(tools)
         tools.addWidget(button('全选',self.files.selectAll))
-        self.dates=combo([('','全部日期')]);tools.addWidget(self.dates)
-        self.dates.currentIndexChanged.connect(self.filter_dates)
-        self.tags=combo([('*','全球合计')]);self.tags.setMinimumWidth(145);tools.addWidget(self.tags)
         from metric_menu import MetricMenu
+        from metric_groups import calendar,country
+        self.dates=MetricMenu([('','全部日期')],group=calendar,flat_limit=12);tools.addWidget(self.dates)
+        self.dates.currentIndexChanged.connect(self.filter_dates)
+        self.tags=MetricMenu([('*','全球合计')],group=country,flat_limit=12);self.tags.setMinimumWidth(145);tools.addWidget(self.tags)
         self.measure=MetricMenu(METRICS.items(),archive=True);self.measure.setMinimumWidth(130);tools.addWidget(self.measure)
         self.latest=QCheckBox(display('每局仅取最新存档'));self.latest.setChecked(True);tools.addWidget(self.latest)
         self.status=label('',GRAY,12);tools.addWidget(self.status,1)
@@ -273,7 +330,7 @@ class Inspector(QDialog):
         self.tabs=QTabWidget();lay.addWidget(self.tabs,3)
         self.stats=table(['工作区','有效样本','均值','中位数','最小值','最大值','标准差'])
         self.tabs.addTab(self.stats,display('分组统计'))
-        self.comparison=table(['工作区','局号','日期','国家','指标','数值','相对首个有效样本'])
+        self.comparison=table(['工作区',choose('对局','Run'),'日期','国家','指标','数值','相对首个有效样本'])
         self.tabs.addTab(self.comparison,display('逐档比较'))
         self.detail=table(['国家',*METRICS.values(),'当前国策','敌对对象','Apex 标志'])
         self.detail.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
@@ -304,9 +361,14 @@ class Inspector(QDialog):
         key=self.source.currentData();tasks=[]
         for ident,meta in self.lib.list().items():
             if key not in ('*',ident):continue
-            for f in record_paths(self.lib.root/ident):
+            folder=self.lib.root/ident
+            try:
+                with contextlib.closing(reader(folder/'遥测.sqlite3')) as c:
+                    names={f"第 {r['id']:02} 局":r['name'] for r in recent_runs(c)}
+            except sqlite3.Error:names={}
+            for f in record_paths(folder):
                 run=f.parent.parent.name
-                tasks.append(dict(path=str(f),space=meta['name'],run=run,cache=f.parent.parent/'存档报告'/(f.stem+'.json')))
+                tasks.append(dict(path=str(f),space=meta['name'],run=run,run_name=names.get(run,''),cache=f.parent.parent/'存档报告'/(f.stem+'.json')))
         self.clear()
         self.scan(tasks)
     def external(self):
@@ -341,19 +403,23 @@ class Inspector(QDialog):
         for i,r in enumerate(self.order):
             d=r['report'];tags.update(d['countries'])
             status='无明细' if not d['countries'] else '有提示' if d['warnings'] else '已读取'
-            vals=(r['space'],r['run'].replace('第 ','').replace(' 局','') or '外部',d.get('date','—'),d.get('player','—'),
+            run_label=r['run'].replace('第 ','').replace(' 局','') or display('外部')
+            if r.get('run_name'):run_label+=' · '+r['run_name']
+            vals=(r['space'],run_label,d.get('date','—'),d.get('player','—'),
                   d.get('version','—').replace('Operation Postern ',''),len(d['countries']),status,Path(r['path']).name)
             for j,v in enumerate(vals):
                 item=cell(v,(MINT if not d['warnings'] else AMBER) if j==6 else WHITE)
+                if j<2:item.setText(v);item.setToolTip(v)
                 if j==7:item.setToolTip(display(r['path']))
                 self.files.setItem(i,j,item)
         old=self.tags.currentData()
         self.tags.blockSignals(True);self.tags.clear();self.tags.addItem(display('全球合计'),'*')
         for tag in sorted(tags):self.tags.addItem(display(tag+' '+NAMES.get(tag,'')),tag)
         self.tags.setCurrentIndex(max(0,self.tags.findData(old)));self.tags.blockSignals(False)
+        self.tags.caption()
         self.dates.blockSignals(True);self.dates.clear();self.dates.addItem(display('全部日期'),'')
         for day in sorted({r['report'].get('date','')[:10] for r in self.order}-{''}):self.dates.addItem(display(day),day)
-        self.dates.blockSignals(False);self.filter_dates()
+        self.dates.blockSignals(False);self.dates.caption();self.filter_dates()
     def changed(self):
         self.selected=[self.order[i] for i in self.files.selected_row_ids() if i<len(self.order)]
         self.calculate()
@@ -389,8 +455,12 @@ class Inspector(QDialog):
         for i,(r,v) in enumerate(self.values):
             diff=f'{v-first:+,.2f}' if v is not None else '—'
             if k=='ARMY_EQUIP_RATE' and v is not None:diff=f'{100*(v-first):+.2f} '+display('百分点')
-            vals=[r['space'],r['run'] or '外部',r['report'].get('date','—'),tag,METRICS[k],fmt(k if k=='ARMY_EQUIP_RATE' else '',v),diff]
-            for j,value in enumerate(vals):self.comparison.setItem(i,j,cell(value,MINT if j==5 else WHITE))
+            run_label=display(r['run'] or '外部')+(' · '+r['run_name'] if r.get('run_name') else '')
+            vals=[r['space'],run_label,r['report'].get('date','—'),tag,METRICS[k],fmt(k if k=='ARMY_EQUIP_RATE' else '',v),diff]
+            for j,value in enumerate(vals):
+                item=cell(value,MINT if j==5 else WHITE)
+                if j<2:item.setText(value);item.setToolTip(value)
+                self.comparison.setItem(i,j,item)
         self.status.setText(display(f'选中 {len(self.selected)} 份 · 有效 {len(self.values)-missing} 份'))
         warns=[]
         if any(not r['report']['countries'] for r in self.selected):warns.append('无明细的文件未计入统计，查看诊断')
@@ -412,16 +482,16 @@ class Inspector(QDialog):
             if as_json:
                 transaction(path,dict(tag=self.tags.currentData(),metric=self.measure.currentData(),latest=self.latest.isChecked(),
                     summary_fields=['workspace','n','mean','median','min','max','population_sd'],summary=self.stats_data,
-                    comparison=[dict(name=Path(r['path']).name,space=r['space'],run=r['run'],value=v) for r,v in self.values],
-                    saves=[{k:r[k] for k in ('run','space','report')} for r in self.selected]))
+                    comparison=[dict(name=Path(r['path']).name,space=r['space'],run=r['run'],run_name=r.get('run_name',''),value=v) for r,v in self.values],
+                    saves=[{k:r.get(k,'') for k in ('run','space','report','run_name')} for r in self.selected]))
             else:
                 with table_writer(path) as w:
-                    w.writerow(display(['工作区','局号','文件','日期','版本','对局标识','国家',*METRICS.values(),'国策','敌对','标志','诊断']))
+                    w.writerow(display(['工作区','局号','文件','日期','版本','对局标识','国家',*METRICS.values(),'国策','敌对','标志','诊断','对局名称']))
                     for r in self.selected:
                         d=r['report']
                         for tag,v in (d['countries'] or {'':{}}).items():
                             w.writerow([r['space'],r['run'],Path(r['path']).name,d.get('date'),d.get('version'),d.get('campaign'),
-                                tag,*[v.get(k) for k in METRICS],v.get('focus'),' '.join(v.get('hostile',[])),' '.join(v.get('apex',[])),' '.join(d['warnings'])])
+                                tag,*[v.get(k) for k in METRICS],v.get('focus'),' '.join(v.get('hostile',[])),' '.join(v.get('apex',[])),' '.join(d['warnings']),r.get('run_name','')])
             self.status.setText(display('导出完成'))
         except (OSError,ValueError) as e:QMessageBox.warning(self,display('导出失败'),display(str(e)))
     def done_dialog(self):

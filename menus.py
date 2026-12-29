@@ -96,6 +96,37 @@ def performance(w):
     try:d.exec()
     finally:timer.stop();d.deleteLater()
 
+def shortcuts(w):
+    title=choose('快捷键与图表操作','Shortcuts and chart controls')
+    body=choose(
+        '图表操作（单击图表后使用键盘）\n'
+        'Ctrl + 滚轮　以鼠标位置为中心缩放\n'
+        'Ctrl + 加号 / 减号　从中心放大或缩小\n'
+        'Ctrl + 0 或点击缩放百分比　恢复原视图\n'
+        'Ctrl + Shift + S　调整曲线、颜色和线条粗细\n'
+        'Ctrl + K　打开日期图的 K 线分析\n'
+        '右键或中键拖动 / 方向键　平移已放大的图表\n'
+        '双击或 Ctrl + Enter　打开或关闭大图，Esc 返回\n'
+        'Ctrl + C　复制当前图表视图\n'
+        '左键横向拖选　选取时段（支持此功能的日期图）\n\n'
+        '主窗口\nF2 / Shift + F2　重命名对局 / 工作区\n'
+        'Ctrl + Shift + E　统计分析\nCtrl + Shift + I　AI 接口\n'
+        'Ctrl + F　查找国家\nCtrl + O　存档与对比\nF5　刷新',
+        'Charts (click the chart before using the keyboard)\n'
+        'Ctrl + wheel    Zoom around the pointer\n'
+        'Ctrl + plus / minus    Zoom around the center\n'
+        'Ctrl + 0 or click the percentage    Reset view\n'
+        'Ctrl + Shift + S    Customize chart styles\n'
+        'Ctrl + K    Open candlesticks for a date chart\n'
+        'Right or middle drag / arrows    Pan while zoomed\n'
+        'Double-click or Ctrl + Enter    Toggle large view. Esc returns.\n'
+        'Ctrl + C    Copy the current chart view\n'
+        'Left drag    Select a period on supported time charts\n\n'
+        'Main window\nF2 / Shift + F2    Rename run / workspace\n'
+        'Ctrl + Shift + E    Compare experiments\nCtrl + Shift + I    AI API\n'
+        'Ctrl + F    Find a country\nCtrl + O    Save comparison\nF5    Refresh')
+    QMessageBox.information(w,title,body)
+
 def build(w,export_menu):
     from updater import updates
     from desktop import button
@@ -122,6 +153,8 @@ def build(w,export_menu):
         except OSError as e:QMessageBox.warning(w,title,str(e))
     run_logs=action(f,choose('打开本局游戏日志','Open run logs'),open_run_logs)
     f.aboutToShow.connect(lambda:run_logs.setEnabled(bool(w.feed.active or w.world.get('run'))))
+    w.rename_run.setShortcut('F2');w.rename_space.setShortcut('Shift+F2')
+    f.addAction(w.rename_run);f.addAction(w.rename_space)
     f.addAction(w.delete_run);f.addAction(w.delete_space)
     action(f,'存档与对比',w.inspect_saves,'Ctrl+O')
     share=f.addMenu(display('导出表格'));share.addActions(export_menu.actions())
@@ -143,16 +176,17 @@ def build(w,export_menu):
     edit.addSeparator()
     paths=action(edit,'检测路径',w.detect_btn.click)
     edit.aboutToShow.connect(lambda:paths.setEnabled(w.detect_btn.isEnabled()))
-    action(edit,'采集设置',w.settings);action(edit,'AI 接口',w.gateway)
+    action(edit,'采集设置',w.settings);action(edit,'AI 接口',w.gateway,'Ctrl+Shift+I')
     view=menu('视图')
     action(view,'刷新',w.reload,'F5');action(view,'切换主题',w.toggle_theme,'Ctrl+Shift+T')
     action(view,'English / 简体中文',lambda:switch_language(w),'Ctrl+Shift+L')
-    view.addSeparator();action(view,'统计分析',w.compare_btn.click);action(view,'战争记录',w.wars.click)
+    view.addSeparator();action(view,'统计分析',w.compare_btn.click,'Ctrl+Shift+E');action(view,'战争记录',w.wars.click)
     action(view,choose('自定义工具卡','Customize tabs'),w.tabs.customize)
     view.addSeparator()
     tab_actions=[action(view,w.tabs.tabText(i),lambda j=i:w.tabs.setCurrentIndex(j)) for i in range(w.tabs.count())]
     w.tabs.bind(w.nav,tab_actions)
     helpmenu=menu('帮助')
+    action(helpmenu,choose('快捷键与图表操作','Shortcuts and chart controls'),lambda:shortcuts(w),'Ctrl+F1')
     action(helpmenu,'使用说明',lambda:doc(w,choose('使用说明.md','UserGuide.md')),'F1')
     action(helpmenu,'功能介绍与发布说明',lambda:doc(w,choose('功能介绍与发布说明.md','ReleaseNotes.md')))
     action(helpmenu,'性能与诊断',lambda:performance(w))

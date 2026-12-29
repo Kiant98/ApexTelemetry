@@ -230,7 +230,7 @@ class Window(QMainWindow,Studio):
         self.field.setMinimumWidth(176)
         self.field.setCurrentIndex(self.field.findData('DIV'));self.field.currentIndexChanged.connect(self.show_detail)
         from graphs import Plot
-        t.addWidget(self.field);self.chart=Plot();ol.addWidget(self.chart,1)
+        t.addWidget(self.field);self.chart=Plot('desktop');ol.addWidget(self.chart,1)
         self.foot=label('',GRAY,12);self.foot.setWordWrap(True);ol.addWidget(self.foot)
         self.flags=label('',AMBER,12);self.flags.setWordWrap(True);ol.addWidget(self.flags)
         self.relations=Relations(self);self.tabs.add_card('trends',self.relations,'趋势与关联')
@@ -247,7 +247,7 @@ class Window(QMainWindow,Studio):
         gear_tab=QWidget();gl=QVBoxLayout(gear_tab);gl.setContentsMargins(0,10,0,0)
         gl.addWidget(label('双击装备查看库存与现役曲线，双击应配列对比现役与应配。',GRAY,12))
         gl.addWidget(self.gear)
-        gl.addWidget(label('净余缺 = 库存 + 现役 − 应配。负数表示缺口，库存保留探针原值。',GRAY,12))
+        gl.addWidget(label(choose('净余缺 = 库存 + 现役 − 应配。数量按整件计算，悬停可查看取整前的值。','Net = stockpile + deployed − required. Hover over rounded counts for raw values.'),GRAY,12))
         for hint in gear_tab.findChildren(QLabel):hint.setWordWrap(True)
         self.equip_pages=wrap(gear_tab,self.atlas.page('装备型号'),'分类库存','型号与等级')
         self.tabs.add_card('equipment',self.equip_pages,'装备')
@@ -266,13 +266,22 @@ class Window(QMainWindow,Studio):
         self.tabs.add_card('doctrines',self.atlas.page('学说'),'学说研究')
         self.tabs.add_card('mio',self.atlas.page('军工机构','机构与型号','生产线'),'军工机构')
         self.tabs.currentChanged.connect(self.forces.refresh)
-        ai=QWidget();self.tabs.add_card('ai',ai,'AI 倾向');al=QVBoxLayout(ai);al.setContentsMargins(0,14,0,0)
+        from ai_view import tabs as ai_tabs,history as ai_history
+        ai=QWidget();self.ai_pages=ai_tabs(self,ai)
+        self.tabs.add_card('ai',self.ai_pages,'AI 倾向');al=QVBoxLayout(ai);al.setContentsMargins(0,10,0,0)
         self.intent=label('',MINT,14,True);self.intent.setWordWrap(True);al.addWidget(self.intent)
         self.explain=label('目标差额是扩军需求的推算。下表为各目标最后采样的原生战略值，不能当作行动概率。',GRAY,12)
         self.explain.setWordWrap(True);al.addWidget(self.explain)
+        self.dip_mode=combo([('base','外交与战争'),('extra','扩展战略'),('attitude','态度权重'),('all','全部权重')])
+        dl=row();dl.addWidget(self.dip_mode)
+        self.intent_more=label('',GRAY,12);self.intent_more.setWordWrap(True);dl.addWidget(self.intent_more,1);al.addLayout(dl)
+        dl.addWidget(button(display('部队目标趋势'),lambda:ai_history(self)))
         self.dip=table(['目标','采样日期',*DIP.values()])
         self.dip.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-        for i in range(self.dip.columnCount()): self.dip.setColumnWidth(i,108 if i==1 else 70)
+        for i in range(self.dip.columnCount()):
+            self.dip.setColumnWidth(i,155 if i==0 else 119 if i==1 else max(80,self.dip.fontMetrics().horizontalAdvance(self.dip.horizontalHeaderItem(i).text())+26))
+        self.dip_mode.currentIndexChanged.connect(self.dip_columns);self.dip_columns()
+        self.dip.cellDoubleClicked.connect(lambda i,j:ai_history(self,self.dip.item(i,0).text().split()[0],list(DIP)[j-2]) if j>=2 else None)
         al.addWidget(self.dip)
         self.ai_note=label('',AMBER,12);self.ai_note.setWordWrap(True);al.addWidget(self.ai_note)
         met=QWidget();ml=QVBoxLayout(met);ml.setContentsMargins(0,9,0,0)
@@ -298,7 +307,7 @@ class Window(QMainWindow,Studio):
         self.all_page=World(self);self.tabs.add_card('world',self.all_page,'全部国家',1)
         self.tabs.currentChanged.connect(self.all_page.refresh)
         self.tabs.currentChanged.connect(self.scope_title)
-        for tab in [self.tabs,self.equip_pages,self.people_pages,self.event_pages,self.forces.tabs]:tab.currentChanged.connect(self.atlas.refresh)
+        for tab in [self.tabs,self.equip_pages,self.people_pages,self.event_pages,self.forces.tabs,self.ai_pages]:tab.currentChanged.connect(self.atlas.refresh)
         for i,w in enumerate([138,83]):
             self.events.horizontalHeader().setSectionResizeMode(i,QHeaderView.ResizeMode.Fixed);self.events.setColumnWidth(i,w)
         bottom=row();main.addLayout(bottom)
@@ -333,11 +342,20 @@ class Window(QMainWindow,Studio):
         with contextlib.closing(reader(self.opts.db)) as c:
             self.world=dashboard(c,self.runs.currentData() or 0)
         runlist=self.world['runs']
-        if self.runs.count()!=len(runlist)+1:
+        run_labels=[(r['id'],r['name'],r['reason'],r['started']) for r in runlist]
+        if self.runs.count()!=len(runlist)+1 or getattr(self,'run_labels',None)!=run_labels:
+            self.run_labels=run_labels
             prev=self.runs.currentData() or 0
-            self.runs.blockSignals(True);self.runs.clear();self.runs.addItem(display('跟随最新对局'),0)
-            for r in runlist:self.runs.addItem(display('#'+str(r['id'])+'  '+r['reason'][:15]+'  '+r['started'].replace('T',' ')),r['id'])
+            self.runs.blockSignals(True);self.runs.clear()
+            follow=display('跟随最新对局')
+            if runlist and runlist[0]['name']:follow+=' · '+runlist[0]['name']
+            self.runs.addItem(follow,0)
+            for num,name,reason,started in run_labels:
+                caption=f'#{num}  '+(name or display(reason[:15]))+'  '+started.replace('T',' ')
+                self.runs.addItem(caption,num)
+                self.runs.setItemData(self.runs.count()-1,caption+'\n'+reason,Qt.ItemDataRole.ToolTipRole)
             self.runs.setCurrentIndex(max(0,self.runs.findData(prev)));self.runs.blockSignals(False)
+        self.runs.setToolTip(self.runs.currentData(Qt.ItemDataRole.ToolTipRole) or self.runs.currentText())
         samples=[r['sample'] for r in self.world['rows'] if 'sample' in r]
         self.recent=max((day(s['time']) for s in samples),default=None)
         live=sum(s['code']=='probe' for s in samples)
@@ -441,6 +459,13 @@ class Window(QMainWindow,Studio):
     def select_country(self,i,*_):
         self.tag=self.rows[i]['tag'] if i>=0 else ''
         self.show_detail()
+    def dip_columns(self,*_):
+        from probe import BASE_DIP,EXTRA_DIP
+        mode=self.dip_mode.currentData()
+        for i,key in enumerate(DIP,2):
+            group='base' if key in BASE_DIP else 'extra' if key in EXTRA_DIP else 'attitude'
+            self.dip.setColumnHidden(i,mode not in ('all',group))
+
     def show_detail(self,*_):
         if not hasattr(self,'tabs'):return
         r=next((r for r in self.rows if r['tag']==self.tag),None)
@@ -459,7 +484,7 @@ class Window(QMainWindow,Studio):
             w.parentWidget().layout().itemAt(0).widget().setText(display(FIELDS[field_key][1].rstrip('%')))
             w.setText(display(fmt(field_key,s.get(field_key))))
         pts=[(d,v) for d,v in data['history'] if v!=None]
-        self.chart.setdata([(FIELDS[field][1],pts)],context=(self.opts.db,self.world['run'],self.tag))
+        self.chart.setdata([(FIELDS[field][1],pts)],context=(self.opts.db,self.world['run'],self.tag),subject=self.title.text())
         self.samples.setText(display(f'{len(pts)} 个有效样本'))
         build=r.get('build')
         self.foot.setText(display('最近建设    '+(event_text(build)+'   '+day(build['time']) if build else '—')))
@@ -467,16 +492,20 @@ class Window(QMainWindow,Studio):
         delta=s['WANT']-s['DIV'] if s.get('WANT') is not None and s.get('DIV') is not None else None
         self.intent.setText(display(f"现役 {fmt('DIV',s.get('DIV'))}   /   目标 {fmt('WANT',s.get('WANT'))}     "+
              ('缺少目标数据，无法推算' if delta is None else f'差额 {delta:+g}   '+('存在扩军需求' if delta>0 else '现役已达到目标'))))
-        self.ai_note.setText(display(('未采到双边战略值。默认每周采集 AI 对指定目标的权重。  ' if not data['dip'] else '')+self.flags.text()))
+        from i18n import choose
+        self.intent_more.setText(display('AI非理性值')+'  '+fmt('IRR',s.get('IRR'))+'    ·    '+
+            choose('训练队列人力','Training manpower')+'  '+fmt('QUEUE',s.get('QUEUE')))
+        self.ai_note.setText(display(('未采到双边战略值。默认每周采集 AI 对指定目标的权重。  ' if not data['dip'] else '')+self.flags.text())+
+            choose('    ·    双击权重查看趋势。扩展字段需要新版探针，缺失值显示为 —。','    ·    Double-click a weight for history. Extended fields require the new probe. Missing values show as —.'))
         self.dip.setRowCount(len(data['dip']))
         for i,d in enumerate(data['dip']):
-            self.dip.setItem(i,0,cell(d['code'],MINT));self.dip.setItem(i,1,cell(day(d['time']),GRAY))
+            self.dip.setItem(i,0,cell(d['code']+'  '+NAMES.get(d['code'],''),MINT));self.dip.setItem(i,1,cell(day(d['time']),GRAY))
             for j,k in enumerate(DIP,2):
                 x=d.get(k);self.dip.setItem(i,j,cell(fmt(k,x),MINT if (x or 0)>0 else AMBER if x else GRAY,True))
         metrics=[(g,l.rstrip('%'),k,fmt(k,s.get(k))) for k,(g,l,v) in FIELDS.items() if v or k in s]
         self.relations.refresh()
         self.forces.refresh()
-        self.atlas.refresh();self.all_page.refresh();self.read_choices();self.scope_title()
+        self.atlas.refresh();self.ai_rules.refresh();self.all_page.refresh();self.read_choices();self.scope_title()
         self.people.setRowCount(len(self.mpkeys))
         for i,k in enumerate(self.mpkeys):
             self.people.setItem(i,0,cell(FIELDS[k][1]))
@@ -485,9 +514,14 @@ class Window(QMainWindow,Studio):
         self.gear.setRowCount(len(self.equipment))
         for i,k in enumerate(self.equipment):
             need=s.get(k+'_NEED');used=s.get(k+'_USED')
-            ratio=fmt('FUEL',used/need) if used is not None and need and need>0 else '—'
-            for j,val in enumerate((FIELDS[k][1][:-2],fmt(k,s.get(k)),fmt(k,used),fmt(k,need),ratio,fmt(k,round(s[k]+used-need,8)) if None not in (s.get(k),used,need) else '—')):
-                self.gear.setItem(i,j,cell(val,AMBER if str(val).startswith('-') else MINT if j==1 else WHITE,j>0))
+            raw=s.get('raw_counts',{})
+            raw_used=raw.get(k+'_USED',used);raw_need=raw.get(k+'_NEED',need)
+            ratio=fmt('FUEL',raw_used/raw_need) if raw_used is not None and raw_need and raw_need>0 else '—'
+            fields=(None,k,k+'_USED',k+'_NEED',None,k+'_NET')
+            for j,val in enumerate((FIELDS[k][1][:-2],fmt(k,s.get(k)),fmt(k,used),fmt(k,need),ratio,fmt(k,s.get(k+'_NET')))):
+                item=cell(val,AMBER if str(val).startswith('-') else MINT if j==1 else WHITE,j>0)
+                if fields[j] in raw:item.setToolTip(choose('取整前  ','Before rounding  ')+fmt(k,raw[fields[j]]))
+                self.gear.setItem(i,j,item)
             if k+'_NEED' not in FIELDS:continue
             metrics.append(('推算',FIELDS[k][1][:-2]+'充足率',k+'_FILL',ratio))
         from probe import CATEGORIES
@@ -650,6 +684,9 @@ class Window(QMainWindow,Studio):
     def stop(self):
         if not self.stopped:
             self.closing.hide_icon()
+            from graphs import Plot
+            for plot in self.findChildren(Plot):
+                for dialog in list(plot.snapshots):dialog.close()
             self.stopped=True;self.atlas.stop();self.relations.stop();self.timer.stop();self.api.stop();self.feed.stop()
     def closeEvent(self,event):
         if not self.stopped and not QApplication.instance().isSavingSession() and not self.closing.accept_close():

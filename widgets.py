@@ -164,7 +164,7 @@ def axis_options(plot):
                 if low is not None and high is not None:
                     if isinstance(low,str):low,high=ordinal(date_key(low)),ordinal(date_key(high))
                     if low>=high:raise ValueError('上限必须大于下限')
-            plot.axes=out;plot.update();return
+            plot.axes=out;plot.reset_zoom();return
         except ValueError as e:QMessageBox.warning(dlg,display('无法应用'),display(str(e)))
 
 def pick(parent,selected,available=None):

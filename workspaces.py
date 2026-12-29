@@ -5,7 +5,21 @@ from collector import Collector,connect,recent_runs
 from log_archive import LogArchive,baseline as log_baseline
 from probe import SAVE_KEYS
 from save_reader import peek,cached,transaction
+from i18n import choose
 MAX_RUNS=20
+def checked_name(name,limit):
+    name=name.strip()
+    if not name or len(name)>limit or not name.replace('\u3000',' ').isprintable():
+        raise ValueError(choose(f'请输入 1–{limit} 个可显示字符。',f'Enter 1–{limit} printable characters.'))
+    return name
+
+def set_run_name(c,run,name):
+    key=f'run_name:{run}'
+    if name is None:
+        c.execute('DELETE FROM state WHERE key=?',(key,))
+    else:
+        c.execute('INSERT OR REPLACE INTO state(key,val) VALUES(?,?)',(key,json.dumps(checked_name(name,100))))
+
 def next_run_number(c,folder):
     """Reuse the lowest free number without claiming an existing directory."""
     occupied={row[0] for row in c.execute('SELECT id FROM runs')}
@@ -213,6 +227,22 @@ class Library:
                     transaction(root/'对局信息.json',dict(run=id_,started=started,reason=reason,legacy=True))
                     c.execute("INSERT OR IGNORE INTO sessions VALUES (?,?,?,?,'legacy')",(id_,now(),'',reason))
         transaction(folder/'工作区信息.json',data);self.select(folder.name)
+    def rename(self,ident,name,run=None):
+        """Rename in place. Keep path IDs, recorded notes and session order stable."""
+        spaces=self.list()
+        if ident!=self.space or ident not in spaces or spaces[ident].get('id')!=ident:
+            raise ValueError(choose('工作区已变更。','The selected workspace changed.'))
+        if run is None:
+            name=checked_name(name,64)
+            if any(k!=ident and v['name'].casefold()==name.casefold() for k,v in spaces.items()):
+                raise ValueError(choose('已有同名工作区。','A workspace with that name already exists.'))
+            transaction(self.path/'工作区信息.json',dict(spaces[ident],name=name))
+            return
+        with contextlib.closing(sqlite3.connect(self.db.resolve().as_uri()+'?mode=rw',uri=True,timeout=2)) as c,c:
+            c.execute('BEGIN IMMEDIATE')
+            if type(run)!=int or not c.execute('SELECT 1 FROM runs WHERE id=?',(run,)).fetchone():
+                raise ValueError(choose('找不到所选对局。','The selected run no longer exists.'))
+            set_run_name(c,run,name)
     def apply(self,opts):
         opts.db=self.db;opts.logs=Path(self.cfg['paths']['logs']);opts.mod_dir=Path(self.cfg['paths']['mods'])
         opts.saves=Path(self.cfg['paths']['saves']);opts.lib=self
@@ -248,6 +278,7 @@ class Library:
                     c.execute("DELETE FROM state WHERE key='offsets' AND json_extract(val,'$.run')=?",(run,))
                     c.execute("DELETE FROM state WHERE key='log_archive' AND json_extract(val,'$.run')=?",(run,))
                     c.execute('DELETE FROM runs WHERE id=?',(run,))
+                    set_run_name(c,run,None)
                     save_run_order(c,[r[0] for r in recent_runs(c)][::-1])
             if run is None:
                 folder.rename(staged);moved=True
@@ -319,7 +350,7 @@ class Recorder:
             # The saved cursors allow an active session to resume at next launch.
             pass
         finally:self.worker.close()
-    def start(self,note='',continuous=True,auto=False,archive_logs=True):
+    def start(self,note='',continuous=True,auto=False,archive_logs=True,name=''):
         if self.active:raise ValueError('已有正在记录的测试')
         if self.count()>=MAX_RUNS:raise Full('当前工作区已满 20 局。请新建工作区，历史记录不会被覆盖。')
         if auto:archive_logs=self.session.get('archive_logs',True)
@@ -333,6 +364,7 @@ class Recorder:
             self.c.execute("DELETE FROM state WHERE key='next_run'")
             order=[r[0] for r in recent_runs(self.c)][::-1]
             run=self.worker.start(note.strip()[:100] or '游戏测试',next_run_number(self.c,self.folder))
+            set_run_name(self.c,run,name if name.strip() else None)
             save_run_order(self.c,order+[run])
             root=self.folder/f'第 {run:02} 局'
             root.mkdir()

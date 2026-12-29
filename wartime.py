@@ -38,14 +38,14 @@ def events(c,run,tag=None,limit=5000):
         c.execute("SELECT stamp,tag,code,json_extract(data,'$.target') FROM records WHERE run=? AND kind='war'"+condition+
         " ORDER BY id DESC LIMIT ?",[run]+([tag,tag] if tag else [])+[limit])]
 def export_period(c,run,period,path):
-    from probe import FIELDS
+    from probe import FIELDS,count_sample
     from table_export import table_writer
     keys=[k for k,(_,_,v) in FIELDS.items() if v]
     with table_writer(path) as w:
         w.writerow(['局号','国家','时间','敌方',*[FIELDS[k][1]+' '+k for k in keys]])
         for stamp,s in c.execute("""SELECT stamp,data FROM records WHERE run=? AND tag=? AND kind='sample'
           AND id BETWEEN ? AND ? ORDER BY id""",(run,period['tag'],period['first'],period['last'])):
-            d=json.loads(s)
+            d=count_sample(json.loads(s))
             if d.get('WAR')==1:w.writerow([run,period['tag'],stamp,' '.join(d.get('enemies',[])),*[d.get(k) for k in keys]])
 
 def export_full(c,run,period,path):

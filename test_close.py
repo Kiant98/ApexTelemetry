@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 from PySide6.QtCore import QTimer, Qt
-from PySide6.QtWidgets import QApplication, QCheckBox, QPushButton, QSystemTrayIcon
+from PySide6.QtWidgets import QApplication, QCheckBox, QPushButton, QSystemTrayIcon, QLineEdit
 from app import export, api_options
 from bridge import call, Session
 from contract import PORT
@@ -82,6 +82,47 @@ class CloseTests(unittest.TestCase):
         self.assertTrue(self.choose('直接退出', True))
         self.assertTrue(self.w.stopped)
         self.assertEqual(json.loads(self.lib.config.read_text(encoding='utf-8-sig'))['close_action'], 'exit')
+
+    def test_rename_while_recording(self):
+        w=self.w
+        w.poll()
+        self.assertTrue(w.rename_space.isEnabled())
+        self.assertFalse(w.rename_run.isEnabled())
+        w.feed.submit('start','note',False)
+        self.wait(lambda:w.feed.active and w.rename_run.isEnabled())
+        def rename(action,name,button='保存'):
+            clicked=[]
+            def edit():
+                d=self.app.activeModalWidget()
+                d.findChild(QLineEdit).setText(name)
+                for b in d.findChildren(QPushButton):
+                    if b.text()==button:
+                        clicked.append(button)
+                        b.click()
+                        return
+                d.reject()
+            QTimer.singleShot(20,edit)
+            action.trigger()
+            self.assertEqual(clicked,[button])
+        api=w.api.server
+        rename(w.rename_space,'Test workspace')
+        self.assertIn('Test workspace',w.spaces.currentText())
+        self.assertEqual(w.feed.state()['workspace_name'],'Test workspace')
+        self.assertFalse(w.delete_space.isEnabled())
+        rename(w.rename_run,'Trial 01')
+        self.assertIn('Trial 01',w.runs.currentText())
+        self.assertEqual(w.runs.currentData(),0)
+        w.runs.setCurrentIndex(w.runs.findData(1))
+        rename(w.rename_run,'discard','取消')
+        self.assertIn('Trial 01',w.runs.currentText())
+        rename(w.rename_run,'Trial 02')
+        self.assertEqual(w.runs.currentData(),1)
+        self.assertIn('Trial 02',w.runs.currentText())
+        self.assertEqual(call('runs',{},w.api.port,w.api.keyfile)['items'][0]['name'],'Trial 02')
+        rename(w.rename_run,'','恢复默认名称')
+        self.assertIn('note',w.runs.currentText())
+        self.assertEqual(w.feed.active,1)
+        self.assertIs(w.api.server,api)
 
     def test_reopen_with_client_and_port(self):
         w=self.w
@@ -156,6 +197,19 @@ class CloseTests(unittest.TestCase):
             self.assertTrue(self.w.isVisible())
             self.w.closing.actions['ask'].trigger()
             self.assertEqual(self.w.closing.preference(), 'ask')
+
+    def test_counts(self):
+        w=self.w
+        w.feed.submit('start','counts',False);self.wait(lambda:w.feed.active)
+        with self.log.open('a',encoding='utf8') as stream:
+            stream.write(''.join(lines()).replace(' INF=1 ', ' INF=-1.5 ').replace(' INF_USED=1 ',' INF_USED=1.49 ').replace(' INF_NEED=1 ',' INF_NEED=6 '))
+        self.wait(lambda:w.feed.rev[0]>0)
+        w.poll();w.tag='GER';w.show_detail()
+        i=w.equipment.index('INF')
+        self.assertEqual([w.gear.item(i,j).text() for j in (1,2,3,5)],['-2','1','6','-7'])
+        self.assertIn('-1.5',w.gear.item(i,1).toolTip())
+        self.assertIn('-6.01',w.gear.item(i,5).toolTip())
+        self.assertEqual(w.gear.item(i,4).text(),'24.83%')
 
     def test_record_and_restore(self):
         w = self.w

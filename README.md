@@ -2,11 +2,11 @@
 
 **钢铁雄心 IV 单机 AI 遥测与分析工具** · Windows x64 · 简体中文 / English · GPL-3.0-only
 
-[下载最新正式版](https://github.com/Kiant98/ApexTelemetry/releases/latest) · [完整功能介绍](Apex%20Telemetry%20v1.5.4%20完整功能介绍.md) · [使用说明](使用说明.md) · [功能与发布说明](功能介绍与发布说明.md) · [本机 AI 接口](AI接口.md) · [English guide](UserGuide.md)
+[下载最新正式版](https://github.com/Kiant98/ApexTelemetry/releases/latest) · [完整功能介绍](Apex%20Telemetry%20v1.6.0%20完整功能介绍.md) · [使用说明](使用说明.md) · [功能与发布说明](功能介绍与发布说明.md) · [本机 AI 接口](AI接口.md) · [English guide](UserGuide.md)
 
 ![这是一个强大的钢铁雄心4模组开发者工具，该工具允许开发者在开启游戏开发者模式下，抓取游戏内的几乎所有数据及变化趋势](intro-zh.svg)
 
-**[v1.5.4 正式版](https://github.com/Kiant98/ApexTelemetry/releases/tag/v1.5.4)**　新增跨工作区均值曲线、陆军师齐装率和 AI 工具自动重连。[查看更新说明](功能介绍与发布说明.md)
+**[v1.6.0 正式版](https://github.com/Kiant98/ApexTelemetry/releases/tag/v1.6.0)**　新增 AI 倾向明细、K 线、极值标注和独立图表快照，改进多国分组、装备计数与工作区管理。[查看更新与升级方法](功能介绍与发布说明.md)
 
 ## 安装方式
 
@@ -60,7 +60,7 @@ v1.5.0 实机截图已遮挡国家名称和 TAG。多国对比图中，列表、
 
 ## 完整功能介绍
 
-点击下方章节展开 28 项功能和一套 AI 对照测试示例，也可以[连续阅读全文](Apex%20Telemetry%20v1.5.4%20完整功能介绍.md)。
+点击下方章节展开 28 项功能和一套 AI 对照测试示例，也可以[连续阅读全文](Apex%20Telemetry%20v1.6.0%20完整功能介绍.md)。
 
 <details>
 <summary><strong>一、安装与数据采集</strong>　1–4</summary>
@@ -109,6 +109,8 @@ v1.5.0 实机截图已遮挡国家名称和 TAG。多国对比图中，列表、
 | 02 模组 A v1.0 | 10 | 检查工业建设与生产分配的变化 |
 | 03 模组 A v1.1 | 10 | 判断新版是否改善缺装与扩军问题 |
 | 04 模组 B | 10 | 在相同日期和条件下比较另一套 AI 方案 |
+
+在 **管理** 或 **文件** 菜单中选择 **重命名工作区** 或 **重命名对局**。也可以右键单击选择框。录制时可以通过菜单改名，原目录、局号、备注、存档和日志保持不变。
 
 工作区只管理测试资料。实际启用的模组仍由游戏启动器播放集决定。达到上限后可新建工作区，已有对局不会被下一局覆盖。
 
@@ -167,7 +169,7 @@ ApexTelemetry/
 - 可添加、删除、拖动排列列表中的指标列，保存常用布局，也可使用默认、工业、兵力等预设。
 - 支持按一级、二级、三级分类展开查找，或通过指标名称、原生变量名和指标代码搜索。
 - 点击列标题排序，双击具体数值查看该项指标的历史趋势。
-- v1.5.4 的统一指标字典包含 **261 项**，其中有 222 个探针字段、18 个存档专用字段、18 个装备净余缺指标、1 个探针齐装率指标和 2 个历史兼容字段。具体型号、编制和地区等明细另表展示。
+- v1.6.0 的统一指标字典包含 **261 项**，其中有 222 个探针字段、18 个存档专用字段、18 个装备净余缺指标、1 个探针齐装率指标和 2 个历史兼容字段。具体型号、编制和地区等明细另表展示。
 
 ### 11、查看单个国家或全部国家
 
@@ -200,7 +202,7 @@ ApexTelemetry/
 
 ### 14、记录装备库存、实装情况与缺口
 
-按装备类型查看库存、现役数量、应配数量、充足率及净余缺，保留游戏返回的负库存和小数精度。
+按装备类型查看库存、现役数量、应配数量、充足率及净余缺，数量按整件显示。负库存与小数原值保存在本地记录中，可在分类库存表中悬停核对。
 
 | 指标 | 计算方式 | 可用于判断 |
 |---|---|---|
@@ -277,7 +279,9 @@ ApexTelemetry/
 ### 22、观察 AI 倾向与外交战略
 
 - 对照 AI 目标师数与现役师数，计算目标差额，观察扩军需求的变化。
-- 记录 AI 对指定目标国的 **11 项原生战略值**，包括备战、宣战、征服、登陆、敌对、交好、保护、结盟、遏制、支持和志愿军。
+- 从归档查看生产线的工厂分配与目标、部队角色缺口、海空需求、编制角色和战略记录。可按角色检索原版或模组的目标编制、设计和规则条件。候选规则是否生效仍需在游戏内验证。
+- 多国对比支持分组选择、逐日成员核对、标注极值和独立图表快照。
+- v1.6.0 探针可另采 9 项战略值和 7 项态度权重。原探针记录 AI 对指定目标国的 **11 项原生战略值**，包括备战、宣战、征服、登陆、敌对、交好、保护、结盟、遏制、支持和志愿军。
 - 默认目标为德国、苏联、英国、美国、日本、意大利、法国和中国。允许按三位 TAG 自定义，最多设置 30 个目标。
 - 在有相应日志时查看建设尝试、下单结果、占领法变化和 Apex 状态标志。战略值表示倾向或权重，不能直接换算成宣战概率，也不能据此还原 AI 的全部内部决策。
 
@@ -375,7 +379,9 @@ When closing the window, choose **Exit the app** or **Run in background**. Selec
 
 Apex Telemetry is a Windows tool for Hearts of Iron IV mod developers. Track changes across countries, production, equipment and armed forces using debug logs, Observer snapshots and archived saves. The game engine determines which data is available.
 
-[Download stable for Windows x64](https://github.com/Kiant98/ApexTelemetry/releases/latest) · [Full feature guide in Chinese](Apex%20Telemetry%20v1.5.4%20完整功能介绍.md) · [User guide](UserGuide.md) · [Release notes](ReleaseNotes.md)
+[Download stable for Windows x64](https://github.com/Kiant98/ApexTelemetry/releases/latest) · [Full feature guide in Chinese](Apex%20Telemetry%20v1.6.0%20完整功能介绍.md) · [User guide](UserGuide.md) · [Release notes](ReleaseNotes.md)
+
+**v1.6.0** adds AI priority tables, grouped country comparisons, candlesticks and independent chart snapshots. Update Observer for all 27 bilateral fields.
 
 Choose **Setup** for installation or **Portable** for a standalone folder. Use `English.cmd` or **Ctrl+Shift+L** to switch languages. Observer is optional for save analysis. For live snapshots, enable it in a single-player playset and restart HOI4. The installer is unsigned. Check the release SHA-256 file before running it.
 

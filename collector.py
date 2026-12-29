@@ -1,7 +1,7 @@
 """Incremental, read-only HOI4 log collector. State and offsets commit together."""
 from pathlib import Path
 import re, json, sqlite3, datetime, math
-from probe import FIELDS, DIP, balances
+from probe import FIELDS, DIP, EXTRA_WIRE, balances, count_sample, COUNT_KEYS, NET_KEYS
 from wartime import schema,track
 
 DATE = re.compile(r'\[(\d{4})\.(\d{1,2})\.(\d{1,2})\.(\d{1,2})\]')
@@ -57,11 +57,12 @@ def parse(line,source):
             from catalog import WAR_ACTIONS
             kind,key,data='war',pairs.get('ACTION',''),dict(target=pairs.get('TO',''))
             if key not in WAR_ACTIONS:raise ValueError('未知战争事件')
-        elif typ=='D':
-            kind='dip'
+        elif typ in ('D','X'):
+            kind='dip' if typ=='D' else 'dip_extra'
             key=pairs.get('TO','')
             if not re.fullmatch('[A-Z0-9]{3}',key): raise ValueError('目标代码无效')
-            data={k:value(pairs.get(k)) for k in DIP}
+            data=({k:value(pairs.get(k)) for k in DIP} if typ=='D' else
+                  {k:value(pairs.get(short)) for short,k in EXTRA_WIRE.items()})
         elif typ.startswith('FLAG_'):
             kind,key,data='flag',pairs['FLAG'],{'action':typ[5:]}
         elif typ.startswith('CAL_'):
@@ -193,6 +194,12 @@ class Collector:
                             st.update(run=self.start('游戏日期回退'),last='',partial={})
                         st['last']=stamp
                         st['active']=True
+                    if kind=='dip_extra':
+                        st['dip_extra']=[st['run'],stamp,tag,key,data]
+                        continue
+                    if kind=='dip':
+                        extra=st.pop('dip_extra',None)
+                        if extra and extra[:4]==[st['run'],stamp,tag,key]:data.update(extra[4])
                     if kind=='enemy':
                         foes=st.setdefault('opponents',{})
                         if foes.get(tag,[None])[0]!=stamp:foes[tag]=[stamp,[]]
@@ -235,7 +242,8 @@ def unpack(row):
 
 def recent_runs(c,limit=-1):
     """Newest first, including same-second launches. Legacy IDs were monotonic."""
-    return c.execute("""SELECT r.* FROM runs r
+    return c.execute("""SELECT r.*,coalesce(json_extract(n.val,'$'),'') AS name FROM runs r
+        LEFT JOIN state n ON n.key='run_name:'||r.id
         LEFT JOIN json_each((SELECT val FROM state WHERE key='run_order')) seq ON seq.value=r.id
         ORDER BY seq.key DESC,r.id DESC LIMIT ?""",(limit,))
 
@@ -250,7 +258,7 @@ def dashboard(c,run):
         item=countries.setdefault(rec['tag'],{'tag':rec['tag'],'flags':[]})
         if rec['kind']=='flag':
             if rec['action']!='CLEAR': item['flags'].append(rec['code'])
-        else: item[rec['kind']]=balances(rec) if rec['kind']=='sample' else rec
+        else: item[rec['kind']]=count_sample(rec,retain_raw=True) if rec['kind']=='sample' else rec
         item['last']=max(rec['time'],item.get('last',''))
         latest=max(latest,item['last'])
     for tag,stamp in c.execute("SELECT l.tag,max(r.stamp) FROM latest l JOIN records r ON l.id=r.id WHERE l.run=? AND l.kind='dip' GROUP BY l.tag",(run,)):
@@ -270,6 +278,15 @@ def has_archive(c):
 
 def metric_sql(c,key):
     """Existing databases can derive equipment coverage without rewriting samples."""
+    if key in COUNT_KEYS:
+        value='round(json_extract(data,?))'
+        if key.endswith('_NET') and key[:-4] in NET_KEYS:
+            # Only interpolate known field names. Keep one bound JSON path,
+            # including for historical records without a materialized net.
+            base=key[:-4]
+            stock,used,need=[f"round(json_extract(data,'$.{base}{s}'))" for s in ('','_USED','_NEED')]
+            value=f'coalesce({stock}+{used}-{need},{value})'
+        return f'cast({value} as integer)'
     if key=='ARMY_EQUIP_RATE':
         def rate(raw):
             from army_equipment import probe_coverage

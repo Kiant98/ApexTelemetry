@@ -1,4 +1,4 @@
-# Apex Telemetry v1.5.4
+# Apex Telemetry v1.6.0
 
 **Copyright © 2026 Kiant · GPL-3.0-only**
 

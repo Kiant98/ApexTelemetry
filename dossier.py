@@ -3,6 +3,7 @@ import re,struct
 from functools import lru_cache
 from collections import defaultdict,Counter
 from pathlib import Path
+from probe import whole_count
 from save_reader import COUNTRY,U16,I32,obj,payload,header,game_date
 
 def read(b,i):
@@ -75,6 +76,24 @@ def quantities(container):
         if ref is not None and isinstance(x,(float,int)):out[ref]+=round(x*10,6)
     return out
 
+def allocate_units(groups):
+    """Reconcile each model's rounded total with its distribution across units.
+    Only fractional allocations need adjustment. Stable ties follow save order.
+    """
+    import math
+    by_model=defaultdict(list)
+    for q in groups:
+        for mid,n in q.items():
+            base=math.floor(n)
+            q[mid]=base
+            if n!=base:by_model[mid].append((q,n-base))
+    for mid,parts in by_model.items():
+        base=sum(q[mid] for q,_ in parts)
+        remainder=whole_count(round(base+math.fsum(frac for _,frac in parts),6))-base
+        for q,_ in sorted(parts,key=lambda pair:-pair[1])[:remainder]:
+            q[mid]+=1
+
+
 def extract(path,tag,game='',lang='zh'):
     b=payload(path)[0];found=list(COUNTRY.finditer(b))
     if not found:raise ValueError('详细解码需要 HOI4 1.20 二进制存档')
@@ -100,6 +119,7 @@ def extract(path,tag,game='',lang='zh'):
     models={ref(v):(k,v) for k,v in equipment if k and isinstance(v,list)}
     industry=get(t,0x2fb4)
     stock=quantities(get(industry,0x2f5a))
+    for mid in stock:stock[mid]=whole_count(round(stock[mid],6))
     mios={ref(v):val(v,27) or loc(k) for k,v in get(industry,0x4ada) if isinstance(v,list)}
     def model(i):
         k,v=models.get(i,('未知型号',[]))
@@ -107,7 +127,7 @@ def extract(path,tag,game='',lang='zh'):
     def parts(i):
         return ' · '.join(str(loc(v)) for _,v in get(models.get(i,('',[]))[1],0x3b6b) if isinstance(v,str))
     def equipment_list(q):
-        return ' · '.join(f'{model(i)} × {n:g}' for i,n in q.items() if n)
+        return ' · '.join(f'{model(i)} × {n}' for i,n in q.items() if n)
     def display(v,key):
         return val(v,key,0x38e1) or '#'+str(val(v,key,0x38e3) or ref(v) or '—')
     army=Counter();navy=Counter();air=Counter()
@@ -118,9 +138,10 @@ def extract(path,tag,game='',lang='zh'):
     needs={};coverage=defaultdict(list)
     forces=get(t,0x2faa)
     divisions=[];counts=Counter();sources=Counter();assigned=defaultdict(Counter)
+    loadouts=[]
     for v in many(forces,0x1d7):
         i=val(v,0x3142,11);counts[i]+=1
-        q=quantities(get(v,0x2f4e));army.update(q);assigned[i].update(q)
+        q=quantities(get(v,0x2f4e));loadouts.append(q)
         mp=[]
         for k in (0x36fb,0x36fc):
             groups=many(get(v,0x36fa,k),0x308)
@@ -132,7 +153,11 @@ def extract(path,tag,game='',lang='zh'):
         coverage[i].append(pair)
         ready,required=pair or (None,None)
         divisions.append([val(builds.get(i),27),display(v,0x3904),*mp,pct(*mp),pct(ready,required),
-                          ready,required,val(v,0x286d),val(v,0x2e9a),equipment_list(q),i])
+                          whole_count(ready),whole_count(required),val(v,0x286d),val(v,0x2e9a),'',i])
+    allocate_units(loadouts)
+    for row,q in zip(divisions,loadouts):
+        army.update(q);assigned[row[-1]].update(q)
+        row[-2]=equipment_list(q)
     def equipped(pairs):
         if not pairs or None in pairs:return None
         return pct(sum(a for a,b in pairs),sum(b for a,b in pairs))
@@ -165,19 +190,22 @@ def extract(path,tag,game='',lang='zh'):
     if start<0:raise ValueError('未识别空军区块')
     stop=b.find(obj(0x2916),start)
     j=b.find(b'\x0f\0\3\0'+tag.encode()+b'\1\0\3\0',start,stop)
-    wings=[];wing_models=[]
+    wings=[];wing_models=[];squadrons=[]
     if j>=0:
         for group_ in many(group(b,j+11)[0],0x2fd8):
             for v in many(group_,0x2fb5):
                 q=quantities(get(v,0x2f4e))
-                n=round(sum(q.values()),6)
                 unit=val(group_,0x2fe3) or ''
                 if unit in ('guided_missile','explosive_ammo','nuclear_missile','ballistic_missile'):continue
-                air.update(q)
-                small=unit in ('$4bd9','$2a1d','$2fa0','scout_plane','maritime_patrol_plane') or unit.startswith('cv_')
-                need=10 if small and n<=10 else 100
-                wings.append([val(v,27) or ref(v),n,need,pct(n,need),val(v,0x283c),val(v,0x2e9a),equipment_list(q),ref(group_),val(v,0x2a02)])
-                wing_models.extend([len(wings)-1,mid,num] for mid,num in q.items() if num)
+                squadrons.append((v,unit,group_,q))
+    allocate_units(q for _,_,_,q in squadrons)
+    for v,unit,group_,q in squadrons:
+        n=sum(q.values())
+        air.update(q)
+        small=unit in ('$4bd9','$2a1d','$2fa0','scout_plane','maritime_patrol_plane') or unit.startswith('cv_')
+        need=10 if small and n<=10 else 100
+        wings.append([val(v,27) or ref(v),n,need,pct(n,need),val(v,0x283c),val(v,0x2e9a),equipment_list(q),ref(group_),val(v,0x2a02)])
+        wing_models.extend([len(wings)-1,mid,num] for mid,num in q.items() if num)
     add('空军编队','联队 已部署 估算编制 估算满编率% 人力 经验原值 型号明细 编队组ID 所属国',wings)
     add('联队机型','联队行号 型号ID 已部署',wing_models)
     from industry_data import production,queue_and_bonus
@@ -227,9 +255,12 @@ def extract(path,tag,game='',lang='zh'):
     from design_data import design_tables
     design_tables(str(game),add,tables,models,builds,get,val,loc,unit_name)
     infrastructure(t,states,prov,tag,tables,add,locations,loc)
+    from ai_intent import extract_ai
+    extract_ai(t,tag,tables,builds,add,[r[1].decode() for r in found])
     planes=sum(x[1] for x in wings);target=sum(x[2] or 0 for x in wings)
     people=sum(x[3] for x in fleets);required=sum(x[4] for x in fleets)
-    return dict(tag=tag,date=header(b).get('date'),tables=tables,
+    meta=header(b)
+    return dict(tag=tag,date=meta.get('date'),tables=tables,
         summary=dict(wings=len(wings),planes=planes,plane_need=target,air_fill=pct(planes,target),
         aircraft=round(sum(x[6] for x in tables['飞机型号'][1]),6),fleets=len(many(forces,0x3b34)),
         tasks=len(fleets),ships=len(ships),crew=people,crew_need=required,navy_fill=pct(people,required),
